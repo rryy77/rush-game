@@ -1,0 +1,395 @@
+export const stages = [
+  {
+    name: '朝日町',
+    distance: 180,
+    speed: 9,
+    limit: 27,
+    color: 0x00bda9,
+    waves: 20,
+    barriers: 5,
+    events: [],
+    extraTime: 0,
+    crowdGap: 0.84,
+    sight: 1.35,
+    secondGap: 0.3,
+  },
+  {
+    name: '青葉台',
+    distance: 252,
+    speed: 10.5,
+    limit: 31,
+    color: 0x1aa9e3,
+    waves: 28,
+    barriers: 8,
+    events: ['runner', 'sign', 'runner', 'sign'],
+    extraTime: 0.125,
+    runnerLock: 0.46,
+    crowdGap: 0.72,
+    sight: 1.18,
+    secondGap: 0.12,
+  },
+  {
+    name: '中央駅',
+    distance: 324,
+    speed: 12,
+    limit: 34,
+    color: 0xff8522,
+    waves: 36,
+    barriers: 10,
+    events: ['car', 'runner', 'sign', 'car', 'runner', 'sign'],
+    extraTime: 0.09,
+    runnerLock: 0.42,
+    crowdGap: 0.64,
+    sight: 1.04,
+    secondGap: 0.04,
+  },
+  {
+    name: '桜坂',
+    distance: 341,
+    speed: 11,
+    limit: 38,
+    color: 0xf35b8d,
+    waves: 37,
+    barriers: 9,
+    stairs: true,
+    events: ['car', 'runner', 'sign', 'car', 'runner', 'sign'],
+    extraTime: 0.12,
+    runnerLock: 0.44,
+    crowdGap: 0.67,
+    sight: 1.18,
+    secondGap: 0.17,
+  },
+  {
+    name: '新都心',
+    distance: 396,
+    speed: 12,
+    limit: 40,
+    color: 0x9664ff,
+    waves: 39,
+    barriers: 10,
+    stairs: true,
+    events: ['car', 'runner', 'sign', 'car', 'runner', 'drone', 'drone', 'drone'],
+    extraTime: 0.12,
+    runnerLock: 0.42,
+    crowdGap: 0.65,
+    sight: 1.16,
+    secondGap: 0.13,
+  },
+  {
+    name: '深川',
+    distance: 456,
+    speed: 12,
+    limit: 45,
+    color: 0xf44b3c,
+    waves: 44,
+    barriers: 12,
+    stairs: true,
+    events: ['car', 'runner', 'sign', 'car', 'drone', 'drone', 'drone', 'collapse', 'collapse', 'collapse'],
+    extraTime: 0.12,
+    runnerLock: 0.42,
+    crowdGap: 0.65,
+    sight: 1.16,
+    secondGap: 0.13,
+  },
+]
+export const pitLength = 3.36
+export const hitLimit = 4
+const crossingTimes = [1.56, 2.61, 3.66, 4.71]
+export const lanes = [-2, -1, 0, 1, 2]
+export const laneWidth = 1.06
+export const duration = 0.83
+export const clamp = (x) => Math.max(0, Math.min(1, x))
+export const smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x))
+
+// A player who took any previous opening can reach another within two taps.
+// Keep successive openings different, including when a barrier came between them.
+const openings = lanes.flatMap((a) => [[a], ...lanes.filter((b) => b > a + 1).map((b) => [a, b])])
+const reachable = (set, previous) =>
+  set.every((lane) => !previous.includes(lane)) &&
+  previous.every((from) => set.some((to) => Math.abs(from - to) <= 2))
+function chooseLanes(previous, stage, random, afterBlast = false) {
+  // The blast can be sidestepped in either direction. Allow either landing.
+  let allowed = openings.filter(
+    (set) =>
+      reachable(set, previous) &&
+      (!afterBlast || lanes.every((from) => set.some((to) => Math.abs(from - to) <= 2))),
+  )
+  if (stage.stairs && random() < 0.65) {
+    const close = allowed.filter((set) =>
+      previous.every((from) => set.some((to) => Math.abs(from - to) === 1)),
+    )
+    if (close.length) allowed = close
+  }
+  const count = random() < stage.secondGap ? 2 : 1
+  const preferred = allowed.filter((set) => set.length === count)
+  const candidates = preferred.length ? preferred : allowed
+  return candidates[Math.floor(random() * candidates.length)]
+}
+
+const incidents = ['car', 'sign', 'runner', 'drone', 'kids', 'collapse']
+export const isIncident = (kind) => incidents.includes(kind)
+const actions = { jump: 'jump', roll: 'roll', car: 'jump', sign: 'roll', drone: 'jump', collapse: 'jump' }
+export const requiredAction = (kind) => actions[kind]
+
+// Two normal commuters flank a three-lane pocket. The sprinter can reverse
+// direction inside that pocket, but commits before reaching the player.
+function makeRunner(previous, stage, random) {
+  const choices = []
+  for (const mid of [-1, 0, 1]) {
+    const pocket = [mid - 1, mid, mid + 1]
+    for (const lane of pocket) {
+      const open = pocket.filter((l) => l !== lane)
+      if (reachable(open, previous)) choices.push({ mid, lane, open })
+    }
+  }
+  const { mid, lane, open } = choices[Math.floor(random() * choices.length)]
+  const dir = lane === mid ? (random() < 0.5 ? 1 : -1) : Math.sign(mid - lane)
+  const runner = {
+    lane,
+    start: mid - dir * (0.34 + random() * 0.65),
+    feint: mid + dir * (0.44 + random() * 0.56),
+    turn: 0.38 + random() * 0.22,
+    lock: stage.runnerLock,
+    speed: 4 + random() * 1.7,
+  }
+  return { open, runner }
+}
+export function runnerLane(row, remaining) {
+  const { start, feint, turn, lane, lock } = row.runner
+  if (remaining <= lock) return lane
+  const progress = clamp((row.approach - remaining) / (row.approach - lock))
+  return progress < turn
+    ? start + (feint - start) * smooth(progress / turn)
+    : feint + (lane - feint) * smooth((progress - turn) / (1 - turn))
+}
+// On the stairs, kids run across the lane markings and settle on a path
+// before contact. The final lane drives both animation and collision.
+function crossing(previous, first, random) {
+  const pairs = openings.filter((set) => set.length === 2 && reachable(set, previous))
+  const randomSide = random() < 0.5 ? 1 : -1
+  const open = first
+    ? lanes.filter((l) => l !== 0 && l !== randomSide * 2)
+    : pairs[Math.floor(random() * pairs.length)]
+  const kids = lanes
+    .filter((l) => !open.includes(l))
+    .map((lane, i) => {
+      const side = lane === 0 ? (random() < 0.5 ? 1 : -1) : Math.sign(lane)
+      return {
+        lane,
+        from: lane - side * (1.05 + random() * 1.05),
+        lock: 0.54 + random() * 0.07,
+        speed: 1.8 + random() * 1.6,
+        phase: random() * 6,
+        style: (i + Math.floor(random() * 2)) % 4,
+      }
+    })
+  return { open, kids }
+}
+export function kidLane(kid, eta) {
+  if (eta <= kid.lock) return kid.lane
+  return kid.lane + (kid.from - kid.lane) * smooth((eta - kid.lock) / 0.51)
+}
+export const outsideBlast = (target, lane) => Math.abs(lane - target) > 1
+
+// Reserve extra approach time for slow reveals without taking it from pedestrians.
+const lead = { drone: 0.38, collapse: 0.46 }
+const take = (list, random) => list.splice(Math.floor(random() * list.length), 1)[0]
+
+// Each set of three drops covers left, middle and right in a new order.
+// The player's lane has no effect on the target or the warning on the floor.
+function droneTargets(random) {
+  return [random() < 0.5 ? -2 : -1, 0, random() < 0.5 ? 1 : 2]
+}
+
+function schedule(stage, random) {
+  const { barriers, crowdGap, events } = stage
+  const stairs = stage.stairs ? crossingTimes : []
+  const waves = stage.waves - stairs.length
+  const groups = Array(barriers + 1).fill(2)
+  const extras = waves - barriers - 2 * groups.length
+  const slots = groups.flatMap((_, i) => [i, i])
+  if (extras < 0 || extras > slots.length) throw new RangeError('Invalid crowd size')
+  for (let n = 0; n < extras; n++) {
+    const [group] = slots.splice(Math.floor(random() * slots.length), 1)
+    groups[group]++
+  }
+  const kinds = []
+  const first = Math.floor(random() * 2)
+  const bars = Array.from({ length: barriers - events.length }, (_, i) => ((i + first) % 2 ? 'jump' : 'roll'))
+  const specials = events.filter((kind) => !lead[kind])
+  // Space long events across the platform. Show the first break in the floor
+  // within the first two slots, then vary the order in later sections.
+  const reserved = new Map()
+  for (const kind of ['collapse', 'drone']) {
+    const count = events.filter((event) => event === kind).length
+    for (let i = 0; i < count; i++) {
+      const start = Math.floor((i * barriers) / count)
+      let end = Math.floor(((i + 1) * barriers) / count)
+      if (kind === 'collapse' && i === 0) end = Math.min(2, end)
+      const available = []
+      for (let slot = start; slot < end; slot++) if (!reserved.has(slot)) available.push(slot)
+      if (!available.length) throw new RangeError('No room for incident')
+      reserved.set(take(available, random), kind)
+    }
+  }
+  let early = false
+  for (const [group, length] of groups.entries()) {
+    if (group) {
+      const force = specials.length && !early && group === 2
+      const special =
+        force || (specials.length && random() < specials.length / (bars.length + specials.length))
+      const kind = reserved.get(group - 1) ?? take(special ? specials : bars, random)
+      if (isIncident(kind)) early = true
+      kinds.push(kind)
+    }
+    for (let i = 0; i < length; i++) kinds.push('person')
+  }
+  // Reserve the start and finish, then give the spare time to the barriers.
+  const firstTime = stage.stairs ? 5.74 : 1.9
+  const span = stage.distance / stage.speed - firstTime - 1.25
+  const consecutive = waves - 1 - 2 * barriers
+  const extra = stage.extraTime
+  const reserve = events.reduce((sum, kind) => sum + extra + (lead[kind] ?? 0), 0)
+  const barGap = (span - consecutive * crowdGap - reserve) / (2 * barriers)
+  // A pair can be closer than its nominal gap by up to twice the per-row jitter.
+  const jitter = 0.02
+  if (Math.min(barGap, crowdGap) - 2 * jitter < 0.6) throw new RangeError('Insufficient reaction time')
+  let time = firstTime
+  const platform = kinds.map((kind, i) => {
+    if (i > 0)
+      time +=
+        kind === 'person' && kinds[i - 1] === 'person'
+          ? crowdGap
+          : barGap + (isIncident(kind) ? extra : 0) + (lead[kind] ?? 0)
+    // Jitter absolute contact times so spacing varies without accumulating drift.
+    return { kind, time: time + (random() * 2 - 1) * jitter }
+  })
+  return [...stairs.map((time) => ({ kind: 'kids', time })), ...platform]
+}
+
+function obstacles(stage, random) {
+  let previous = [0]
+  let lastTime = 0
+  let afterBlast = false
+  let targets = []
+  return schedule(stage, random).map(({ kind, time }) => {
+    const at = time * stage.speed
+    const approach = time - lastTime
+    lastTime = time
+    let layout = { open: [] }
+    if (kind === 'drone') {
+      if (!targets.length) targets = droneTargets(random)
+      layout.target = take(targets, random)
+    }
+    if (kind === 'kids') layout = crossing(previous, time === crossingTimes[0], random)
+    if (kind === 'runner') layout = makeRunner(previous, stage, random)
+    if (kind === 'person') layout.open = chooseLanes(previous, stage, random, afterBlast)
+    const { open } = layout
+    afterBlast = kind === 'drone'
+    if (open.length) previous = open
+    const walkers =
+      open.length && !layout.kids
+        ? lanes
+            .filter((l) => !open.includes(l) && l !== layout.runner?.lane)
+            .map((lane) => {
+              const seed = Math.floor(random() * 10000)
+              const speed = 1.4 + random() * 0.85
+              return { lane, seed, speed, startZ: -at - speed * time }
+            })
+        : []
+    return { kind, at, approach, walkers, ...layout, passed: false, hit: false }
+  })
+}
+
+export function visibleWave(r) {
+  const next = r.rows[r.next]
+  const sight = lead[next?.kind] || next?.kids ? 1.35 : r.stage.sight
+  return next && next.at - r.distance <= sight * r.stage.speed ? next : null
+}
+export function newRace(index, random = Math.random) {
+  const stage = stages[index]
+  const rows = obstacles(stage, random)
+  return {
+    stage,
+    index,
+    rows,
+    lane: 0,
+    x: 0,
+    from: 0,
+    shift: 1,
+    action: '',
+    phase: 0,
+    distance: 0,
+    remaining: stage.limit,
+    elapsed: 0,
+    faults: 0,
+    stun: 0,
+    next: 0,
+    result: '',
+  }
+}
+
+// Player runs towards -Z. Each commuter walks towards +Z at their own speed.
+export const walkerZ = (walker, t) => walker.startZ + walker.speed * t
+
+export function act(r, action) {
+  if (r.result) return false
+  if (action === 'left' || action === 'right') {
+    const target = r.lane + (action === 'left' ? -1 : 1)
+    if (!lanes.includes(target)) return false
+    // Commit on the press. Only the first-person camera interpolates.
+    r.lane = target
+    r.from = r.x
+    r.shift = 0
+  } else {
+    if (action !== 'jump' && action !== 'roll') return false
+    if (r.action && r.phase < 0.92) return false
+    r.action = action
+    r.phase = 0
+  }
+  return true
+}
+export function tick(r, dt) {
+  if (r.result) return
+  dt = Math.min(dt, (r.stage.distance - r.distance) / r.stage.speed, r.remaining)
+  r.elapsed += dt
+  r.remaining -= dt
+  r.stun = Math.max(0, r.stun - dt)
+  r.distance += dt * r.stage.speed
+  if (r.stage.distance - r.distance < 1e-8) r.distance = r.stage.distance
+  r.shift = clamp(r.shift + dt / 0.158)
+  r.x = r.from + (r.lane * laneWidth - r.from) * smooth(r.shift)
+  if (r.action) r.phase += dt / duration
+  const row = r.rows[r.next]
+  if (row && r.distance >= row.at) {
+    row.passed = true
+    r.next++
+    const contactPhase = r.phase - (r.distance - row.at) / (duration * r.stage.speed)
+    // Cross both edges of the missing floor in one jump. Score a miss only
+    // once, at the centre, just like one collision with another obstacle.
+    const margin = row.kind === 'collapse' ? pitLength / (2 * r.stage.speed * duration) : 0
+    const safe = row.open.length
+      ? row.open.includes(r.lane)
+      : (row.kind === 'drone' && outsideBlast(row.target, r.lane)) ||
+        (r.action === requiredAction(row.kind) &&
+          contactPhase >= Math.max(margin, 0.095) &&
+          contactPhase <= Math.min(1 - margin, 0.9))
+    if (!safe) {
+      row.hit = true
+      r.faults++
+      r.stun = 0.45
+      r.remaining -= 2
+    }
+  }
+  if (r.phase >= 1) {
+    r.action = ''
+    r.phase = 0
+  }
+  if (r.faults >= hitLimit) {
+    r.remaining = Math.max(0, r.remaining)
+    r.result = 'out'
+  } else if (r.remaining <= 0) {
+    r.remaining = 0
+    r.result = 'miss'
+  } else if (r.distance >= r.stage.distance) r.result = 'board'
+}
