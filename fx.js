@@ -64,7 +64,7 @@ export function sound(id) {
       effect(240, 720, 0.38, 0.075, 'triangle')
       effect(400, 2200, 0.4, 0.09, 'noise')
       break
-    case 'roll':
+    case 'crouch':
       effect(1450, 120, 0.65, 0.32, 'noise')
       break
     case 'car':

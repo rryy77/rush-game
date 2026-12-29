@@ -42,10 +42,7 @@
         <use href="#left" transform="translate(32 0) scale(-1 1)" />
       </symbol>
       <symbol id="jump" viewBox="0 0 32 32"><use href="#left" transform="rotate(90 16 16)" /></symbol>
-      <symbol id="roll" viewBox="0 0 32 32">
-        <path d="M27 15A11 11 0 1 1 17 5" stroke-width="5" />
-        <path fill="currentColor" stroke="none" d="M19 14H34L26.5 25Z" />
-      </symbol>
+      <symbol id="crouch" viewBox="0 0 32 32"><use href="#left" transform="rotate(-90 16 16)" /></symbol>
       <symbol id="clock" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="9.6" />
         <path d="M12 6V12L16 14" />
@@ -101,7 +98,6 @@
         <div id="callout" hidden></div>
         <div id="countdown" hidden><small id="intro"></small><b id="count"></b></div>
         <div id="lanes" aria-label="現在のレーン"></div>
-        <div id="controls"></div>
       </section>
       <nav>
         <button id="sound" class="round" aria-label="効果音">

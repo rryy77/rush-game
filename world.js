@@ -174,7 +174,7 @@ export class Platform {
   }
   barriers(rows) {
     rows.forEach((row) => {
-      if (row.kind !== 'jump' && row.kind !== 'roll') return
+      if (row.kind !== 'jump' && row.kind !== 'crouch') return
       const group = new T.Group()
       this.scene.add(group)
       this.gates.push({ group, row })
@@ -240,10 +240,12 @@ export class Platform {
       }
     }
     const jump = r.action === 'jump' ? sin(r.phase * PI) : 0
-    const roll = r.action === 'roll' ? sin(r.phase * PI) ** 0.65 : 0
+    // Lower the eye level quickly, keep the horizon steady under the bar,
+    // and rise automatically near the end of the action.
+    const crouch = r.action === 'crouch' ? smooth(Math.min(r.phase, 1 - r.phase) / 0.13) : 0
     const turn = smooth(board / 1.03),
       enter = smooth((board - 0.16) / 1.09)
-    const step = sin(d * 1.54 + board * 9) * (1 - enter)
+    const step = sin(d * 1.54 + board * 9) * (1 - enter) * (1 - 0.65 * crouch)
     const shake = r.stun * sin(60 * r.elapsed) * 0.18
     camera.position.set(
       r.x * (1 - enter) + 4.56 * enter + 0.041 * step,
@@ -252,7 +254,7 @@ export class Platform {
         0.54 * stumble +
         0.035 * step * step +
         0.94 * jump -
-        1.03 * roll +
+        0.82 * crouch +
         shake,
       z - 4 * sin((clamp(board / 1.08) * PI) / 2),
     )
@@ -262,15 +264,14 @@ export class Platform {
         0.014 -
         0.145 * edge -
         0.083 * stumble -
-        0.042 * jump -
-        0.23 * roll * roll +
+        0.042 * jump +
         0.006 * step +
         shake,
       (-turn * PI) / 2,
-      -lean * 0.072 - 0.013 * step - 0.104 * roll + shake,
+      -lean * 0.072 - 0.013 * step + shake,
     )
 
-    moveHands(this.hands, camera, step, jump, roll, enter)
+    moveHands(this.hands, camera, step, jump, crouch, enter)
     for (const chunk of this.chunks) chunk.object.visible = chunk.z < z + 11 && chunk.z > z - 61
     for (const { group, row } of this.gates) group.visible = row === wave
     this.crowd.reset()

@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { swipeDirection } from './swipe.js'
 import assert from 'node:assert/strict'
 import {
   act,
@@ -60,7 +61,7 @@ for (const [i, stage] of stages.entries()) {
             .slice(0, 2)
             .some((row) => isIncident(row.kind)),
         )
-        for (const kind of ['jump', 'roll', 'sign', 'runner'])
+        for (const kind of ['jump', 'crouch', 'sign', 'runner'])
           assert.ok(platform.some((row) => row.kind === kind))
       }
       patterns.add(race.rows.map((row) => row.kind + row.open.join('')).join('/'))
@@ -192,7 +193,35 @@ for (const [i, stage] of stages.entries()) {
     assert.ok(Math.abs(race.remaining - 1) < 1e-7)
   })
 }
-test('One press per lane, bounded to five lanes', () => {
+test('Swipe on the dominant axis, ignoring taps and allowing ambiguous diagonals to settle', () => {
+  for (const threshold of [18, 19.5, 26]) {
+    assert.equal(swipeDirection(0, 0, threshold, true), null)
+    assert.equal(swipeDirection(threshold - 1, -6, threshold, true), null)
+    assert.equal(swipeDirection(-threshold, 3, threshold), 'left')
+    assert.equal(swipeDirection(threshold, -5, threshold), 'right')
+    assert.equal(swipeDirection(6, -threshold, threshold), 'jump')
+    assert.equal(swipeDirection(-2, threshold, threshold), 'crouch')
+    assert.equal(swipeDirection(threshold, threshold - 1, threshold), null)
+    assert.equal(swipeDirection(threshold, threshold - 1, threshold, true), 'right')
+    assert.equal(swipeDirection(-threshold, threshold * 1.5, threshold), 'crouch')
+  }
+})
+
+test('Crouching and jumping allow a lane change, then end automatically', () => {
+  for (const action of ['jump', 'crouch']) {
+    const race = newRace(0)
+    assert.ok(act(race, action))
+    tick(race, duration / 2)
+    assert.ok(act(race, 'left'))
+    assert.equal(race.action, action)
+    assert.equal(race.lane, -1)
+    tick(race, duration / 2)
+    assert.equal(race.action, '')
+    assert.ok(act(race, action))
+  }
+})
+
+test('One swipe per lane, bounded to five lanes', () => {
   const race = newRace(0)
   for (const sign of [-1, 1]) {
     const dir = sign < 0 ? 'left' : 'right'
@@ -226,9 +255,9 @@ test('Use the selected lane even while the camera moves and deduct once per coll
 test('Barriers require the appropriate action within the timing window', () => {
   for (const [kind, required] of [
     ['jump', 'jump'],
-    ['roll', 'roll'],
+    ['crouch', 'crouch'],
     ['car', 'jump'],
-    ['sign', 'roll'],
+    ['sign', 'crouch'],
     ['drone', 'jump'],
     ['collapse', 'jump'],
   ]) {
@@ -236,7 +265,7 @@ test('Barriers require the appropriate action within the timing window', () => {
       [required, 0.4, 0],
       [required, 0.8, 1],
       [required, 0.025, 1],
-      [required === 'jump' ? 'roll' : 'jump', 0.4, 1],
+      [required === 'jump' ? 'crouch' : 'jump', 0.4, 1],
       ['right', 0.4, 1],
     ]) {
       const race = newRace(5)

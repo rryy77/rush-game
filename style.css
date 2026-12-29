@@ -521,6 +521,10 @@ h1 span {
 h1 span b {
   letter-spacing: -0.075em;
 }
+#world {
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
 #world canvas {
   display: block;
 }
@@ -630,44 +634,6 @@ h1 span b {
   width: 0.95em;
   background: var(--ink);
 }
-#controls {
-  position: absolute;
-  bottom: max(4.8%, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 0.7em;
-  font-size: min(3vh, 2.5vw, 32px);
-}
-#controls button {
-  position: relative;
-  flex-direction: column;
-  gap: 0.15em;
-  background: linear-gradient(#1f395cee, #091937f5);
-  border: 2px solid white;
-  box-shadow:
-    0 4px #091630,
-    0 7px 10px #03173755,
-    inset 0 0 0 0.14em #ffffff21;
-  border-radius: 0.82em;
-  width: 5.2em;
-  height: 4.45em;
-  pointer-events: auto;
-}
-#controls button:nth-child(2) {
-  margin-right: min(6vw, 3.1em);
-}
-#controls svg {
-  width: 2em;
-  height: 2em;
-}
-#controls span {
-  font-size: 0.76em;
-  letter-spacing: 0.05em;
-}
-#controls button:active {
-  transform: translateY(3px);
-}
 #countdown,
 #callout {
   position: absolute;
@@ -732,36 +698,8 @@ h1 span b {
   .route {
     width: 12em;
   }
-  #controls {
-    bottom: max(5.5%, calc(env(safe-area-inset-bottom) + 12px));
-    font-size: min(3.9vw, 24px);
-    gap: 1.85vw;
-    width: 94vw;
-  }
-  #controls button {
-    width: 21vw;
-    height: 5.65em;
-  }
-  #controls button:nth-child(2) {
-    margin-right: auto;
-  }
-  #controls span {
-    font-size: 0.86em;
-  }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-  #controls {
-    font-size: 3.55vh;
-    width: 94%;
-    bottom: 4%;
-  }
-  #controls button {
-    width: 5.6em;
-    height: 4.65em;
-  }
-  #controls button:nth-child(2) {
-    margin-right: auto;
-  }
   .status {
     font-size: 3.5vh;
   }
@@ -772,7 +710,7 @@ h1 span b {
 
 #lanes {
   position: absolute;
-  bottom: calc(max(4.8%, env(safe-area-inset-bottom)) + min(13.35vh, 11.125vw, 142.4px) + 18px);
+  bottom: max(4.8%, calc(env(safe-area-inset-bottom) + 14px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -801,14 +739,4 @@ h1 span b {
 }
 #lanes .current {
   box-shadow: 0 0 0 2px var(--yellow);
-}
-@media (orientation: portrait) {
-  #lanes {
-    bottom: calc(max(5.5%, env(safe-area-inset-bottom) + 12px) + min(22.04vw, 135.6px) + 19px);
-  }
-}
-@media (max-height: 520px) and (orientation: landscape) {
-  #lanes {
-    bottom: 6%;
-  }
 }

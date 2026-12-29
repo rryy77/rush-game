@@ -202,7 +202,7 @@ export function makeHands(camera, lit) {
   }
   return root
 }
-export function moveHands(group, camera, step, jump, roll, fade) {
+export function moveHands(group, camera, step, jump, crouch, fade) {
   const hh = Math.tan((camera.fov * Math.PI) / 360) * 0.51,
     hw = hh * camera.aspect
   const s = Math.min(1.13, hw * 2.08, hh * 3.5)
@@ -214,9 +214,9 @@ export function moveHands(group, camera, step, jump, roll, fade) {
     const portrait = camera.aspect < 0.96
     hand.position.set(
       side * (hw * (portrait ? 0.78 : 0.69) - 0.034 * s * beat),
-      -hh * ((portrait ? 0.695 : 0.94) + 0.65 * fade) + s * (0.052 * beat + 0.055 * jump + 0.09 * roll),
+      -hh * ((portrait ? 0.695 : 0.94) + 0.65 * fade) + s * (0.052 * beat + 0.055 * jump - 0.044 * crouch),
       -0.51 - 0.019 * beat,
     )
-    hand.rotation.set(0.08 * beat, -0.39 * side, side * (0.73 + 0.08 * beat))
+    hand.rotation.set(0.08 * beat, -0.39 * side, side * (0.73 + 0.08 * beat - 0.28 * crouch))
   })
 }

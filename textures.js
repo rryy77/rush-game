@@ -265,7 +265,7 @@ export function makeTextures(stage, index) {
     platform: paint(868, 160, (c, w, h) => overhead(c, w, h, color)),
     departures: paint(510, 176, departures),
     jump: paint(1024, 128, (c, w, h) => gate(c, w, h, true)),
-    roll: paint(1024, 128, (c, w, h) => gate(c, w, h, false)),
+    crouch: paint(1024, 128, (c, w, h) => gate(c, w, h, false)),
     vending: paint(384, 620, vending),
     goal: paint(512, 113, (c, w, h) => {
       rect(c, '#ffda12', 0, 0, w, h)

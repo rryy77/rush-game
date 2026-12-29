@@ -29,6 +29,7 @@ try {
     await page.waitForTimeout(750)
     await page.screenshot({ path: process.env.CAPTURE + '-home.png' })
   }
+  assert.equal(await page.locator('#controls, #hud button, [id^="btn-"]').count(), 0)
   await page.tap('#sound')
   await page.tap('#selectStage')
   await page.tap('#options button:nth-child(2)')
@@ -36,6 +37,7 @@ try {
   await page.tap('#pauseBtn')
   await page.tap('#options button:last-child')
   await page.tap('#help')
+  assert.match(await page.innerText('#info'), /下にスワイプでしゃがむ/)
   await page.tap('#options button:first-child')
   await page.waitForFunction(() => !document.getElementById('hud').hidden)
   await page.keyboard.press('Escape')
@@ -58,10 +60,26 @@ try {
     await page.evaluate(({ stage, rows }) => {
       let next = 0
       let lane = 0
-      function tap(action) {
-        document
-          .getElementById('btn-' + action)
-          .dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'touch' }))
+      const world = document.querySelector('#world canvas')
+      const directions = { left: [-65, 0], right: [65, 0], jump: [0, -65], crouch: [0, 65] }
+      function swipe(action) {
+        const [dx, dy] = directions[action]
+        for (const [type, f] of [
+          ['pointerdown', 0],
+          ['pointermove', 0.6],
+          ['pointerup', 1],
+        ]) {
+          world.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              pointerId: 2,
+              isPrimary: true,
+              pointerType: 'touch',
+              clientX: innerWidth / 2 + f * dx,
+              clientY: innerHeight / 2 + f * dy,
+            }),
+          )
+        }
       }
       const onTick = () => {
         const row = rows[next]
@@ -73,11 +91,11 @@ try {
         if (row.open.length) {
           const best = row.open.reduce((a, b) => (Math.abs(a - lane) < Math.abs(b - lane) ? a : b))
           if (best !== lane) {
-            tap(best < lane ? 'left' : 'right')
+            swipe(best < lane ? 'left' : 'right')
             lane += Math.sign(best - lane)
             return
           }
-        } else tap({ car: 'jump', sign: 'roll', drone: 'jump', collapse: 'jump' }[row.kind] ?? row.kind)
+        } else swipe({ car: 'jump', sign: 'crouch', drone: 'jump', collapse: 'jump' }[row.kind] ?? row.kind)
         next++
       }
       const observer = new MutationObserver(onTick)

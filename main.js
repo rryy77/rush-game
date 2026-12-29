@@ -1,11 +1,11 @@
 import './style.css'
+import { bindSwipes } from './swipe.js'
 import { lanes, stages, newRace, act, tick, isIncident, visibleWave, hitLimit } from './race.js'
 import { sound, unlock, toggle, enabled } from './fx.js'
 
 const el = (id) => document.getElementById(id)
 const icon = (id) => '<svg aria-hidden="true"><use href="#' + id + '"/></svg>'
-const labels = { left: '左へ', right: '右へ', roll: '前転', jump: 'ジャンプ' }
-const keys = { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'roll', ArrowUp: 'jump', Space: 'jump' }
+const keys = { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'crouch', ArrowUp: 'jump', Space: 'jump' }
 let race,
   world,
   mode = 'home',
@@ -42,19 +42,11 @@ function action(id) {
   if (mode !== 'run' || !act(race, id)) return
   sound(id)
 }
-for (const [id, label] of Object.entries(labels)) {
-  const b = document.createElement('button')
-  b.id = 'btn-' + id
-  b.innerHTML = icon(id) + '<span>' + label + '</span>'
-  b.addEventListener('pointerdown', (e) => {
-    if (e.button === 0) action(id)
-  })
-  b.addEventListener('click', (e) => {
-    if (e.detail === 0) action(id)
-  })
-  el('controls').append(b)
-}
+// The HUD passes swipes through to the world. Menus and navigation stay separate.
+const resetSwipe = bindSwipes(el('world'), () => mode === 'run', action)
+
 function modal(english, title, html, buttons) {
+  resetSwipe()
   el('overlay').hidden = false
   el('eyebrow').textContent = english
   el('heading').textContent = title
@@ -93,10 +85,10 @@ function help() {
   modal(
     'HOW TO PLAY',
     '遊び方',
-    '<p>発車までに満員電車に乗ろう！<br>5レーンの地下鉄ホームを自動で走ります。</p>' +
-      lesson(['left', 'right'], '左へ・右へ', '1回で1レーン移動。通勤客や子どもをよける') +
-      lesson(['roll'], '前転', '赤いバーや落ちた発車案内板をくぐる') +
-      lesson(['jump'], 'ジャンプ', '黄色い柵・車・爆風・崩れる床を飛び越える') +
+    '<p>発車までに満員電車に乗ろう！<br>走り出したら画面をスワイプ。</p>' +
+      lesson(['left', 'right'], '左右にスワイプ', '1回で1レーン移動。通勤客や子どもをよける') +
+      lesson(['jump'], '上にスワイプでジャンプ', '黄色い柵・車・爆風・崩れる床を飛び越える') +
+      lesson(['crouch'], '下にスワイプでしゃがむ', '赤いバーや落ちた発車案内板をくぐる') +
       '<p>▲が現在地。赤い爆発範囲は横移動でも回避可。<br>衝突で2秒減り、各ステージ4回目でアウト。</p>',
     [
       ['スタート', () => start(0)],
@@ -119,7 +111,6 @@ async function start(index) {
     step = 0
     el('home').hidden = true
     el('hud').hidden = el('pauseBtn').hidden = false
-    el('controls').hidden = false
     el('stage').textContent = 'STAGE ' + stageNumber()
     el('intro').textContent =
       'STAGE ' + stageNumber() + '　' + race.stage.name + '　' + race.stage.limit + '秒'
@@ -255,7 +246,7 @@ function frame(now) {
       result(false)
     } else if (race.result === 'board') {
       mode = 'board'
-      el('controls').hidden = true
+      resetSwipe()
     }
   } else if (mode === 'board') {
     boarding += dt
@@ -339,6 +330,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause()
 })
 window.addEventListener('resize', () => {
+  resetSwipe()
   if (world) {
     world.resize()
     if (demo) world.render(demo, 0, true)

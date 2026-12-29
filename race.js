@@ -101,7 +101,7 @@ export const duration = 0.83
 export const clamp = (x) => Math.max(0, Math.min(1, x))
 export const smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x))
 
-// A player who took any previous opening can reach another within two taps.
+// A player who took any previous opening can reach another within two swipes.
 // Keep successive openings different, including when a barrier came between them.
 const openings = lanes.flatMap((a) => [[a], ...lanes.filter((b) => b > a + 1).map((b) => [a, b])])
 const reachable = (set, previous) =>
@@ -128,7 +128,14 @@ function chooseLanes(previous, stage, random, afterBlast = false) {
 
 const incidents = ['car', 'sign', 'runner', 'drone', 'kids', 'collapse']
 export const isIncident = (kind) => incidents.includes(kind)
-const actions = { jump: 'jump', roll: 'roll', car: 'jump', sign: 'roll', drone: 'jump', collapse: 'jump' }
+const actions = {
+  jump: 'jump',
+  crouch: 'crouch',
+  car: 'jump',
+  sign: 'crouch',
+  drone: 'jump',
+  collapse: 'jump',
+}
 export const requiredAction = (kind) => actions[kind]
 
 // Two normal commuters flank a three-lane pocket. The sprinter can reverse
@@ -215,7 +222,9 @@ function schedule(stage, random) {
   }
   const kinds = []
   const first = Math.floor(random() * 2)
-  const bars = Array.from({ length: barriers - events.length }, (_, i) => ((i + first) % 2 ? 'jump' : 'roll'))
+  const bars = Array.from({ length: barriers - events.length }, (_, i) =>
+    (i + first) % 2 ? 'jump' : 'crouch',
+  )
   const specials = events.filter((kind) => !lead[kind])
   // Space long events across the platform. Show the first break in the floor
   // within the first two slots, then vary the order in later sections.
@@ -337,12 +346,12 @@ export function act(r, action) {
   if (action === 'left' || action === 'right') {
     const target = r.lane + (action === 'left' ? -1 : 1)
     if (!lanes.includes(target)) return false
-    // Commit on the press. Only the first-person camera interpolates.
+    // Commit as soon as the input is recognized. Only the first-person camera interpolates.
     r.lane = target
     r.from = r.x
     r.shift = 0
   } else {
-    if (action !== 'jump' && action !== 'roll') return false
+    if (action !== 'jump' && action !== 'crouch') return false
     if (r.action && r.phase < 0.92) return false
     r.action = action
     r.phase = 0
