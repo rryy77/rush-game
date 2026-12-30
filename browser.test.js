@@ -51,6 +51,7 @@ try {
     [375, 812],
     [360, 780],
     [390, 844],
+    [375, 812],
   ]) {
     await page.setViewportSize({ width, height })
     await page.waitForFunction(
@@ -58,7 +59,10 @@ try {
     )
     const race = newRace(index++, () => 0.43)
     if (index === 6) assert.match(await page.innerText('#eventNotice'), /ICOCA/)
-    await page.evaluate(({ stage, rows }) => {
+    if (index === 7) assert.match(await page.innerText('#eventNotice'), /屋根/)
+    await page.evaluate(({ stage, rows, roofs }) => {
+      let roof = 0
+      let takeoff = null
       let next = 0
       let lane = 0
       const world = document.querySelector('#world canvas')
@@ -86,7 +90,27 @@ try {
         const row = rows[next]
         if (!row) return
         const meters = Number(document.getElementById('meters').textContent.split(' ')[1])
-        const seconds = (row.at - stage.distance + meters) / stage.speed
+        const distance = stage.distance - meters
+        if (roof < roofs.length) {
+          if (takeoff === null) {
+            if (roofs[roof].end - distance > stage.speed * 0.32) return
+            swipe('jump')
+            takeoff = distance
+            return
+          }
+          if (distance - takeoff < stage.speed * 0.12) return
+          const open = roofs[roof + 1]?.lanes ?? [0]
+          if (!open.includes(lane)) {
+            const direction = lane < open[0] ? 1 : -1
+            swipe(direction === 1 ? 'right' : 'left')
+            lane += direction
+            return
+          }
+          roof++
+          takeoff = null
+          return
+        }
+        const seconds = (row.at - distance) / stage.speed
         // The next pair can be only 0.60s apart. Wait for the prior crossing.
         const lead = { escape: 1.4, return: 1.4, gate: 1.2, icoca: 1, person: 0.4 }
         if (seconds > (row.runner?.lock ?? lead[row.kind] ?? 0.52)) return
@@ -113,7 +137,7 @@ try {
       await page.screenshot({ path: process.env.CAPTURE + '-game.png' })
     }
     assert.equal(await page.locator('#cue, .hint, #lanes .open, #lanes .blocked').count(), 0)
-    await page.waitForFunction(() => !document.getElementById('overlay').hidden, null, { timeout: 240000 })
+    await page.waitForFunction(() => !document.getElementById('overlay').hidden, null, { timeout: 360000 })
     await page.evaluate(() => window.observer.disconnect())
     console.log(await page.innerText('#panel'))
     assert.equal(await page.innerText('#heading'), '乗車成功！')
@@ -121,6 +145,24 @@ try {
     if ((await page.innerText('#eyebrow')) !== 'ALL CLEAR') await page.tap('#options button:first-child')
   }
   assert.equal(await page.innerText('#eyebrow'), 'ALL CLEAR')
+  await page.tap('#options button:last-child')
+  await page.tap('#selectStage')
+  await page.tap('#options button:nth-child(7)')
+  await page.waitForFunction(() => document.getElementById('heading').textContent === '車道に落下！', null, {
+    timeout: 75000,
+  })
+  assert.equal(await page.innerText('#hits'), '0 / 4')
+  await page.tap('#options button:last-child')
+  await page.tap('#selectStage')
+  await page.tap('#options button:nth-child(6)')
+  await page.waitForFunction(() => document.getElementById('eyebrow').textContent === 'GATE CLOSED', null, {
+    timeout: 75000,
+  })
+  assert.match(await page.innerText('#heading'), /ICOCA/)
+  await page.tap('#options button:first-child')
+  assert.match(await page.innerText('#eventNotice'), /拾え/)
+  assert.equal(await page.innerText('#hits'), '1 / 4')
+  await page.tap('#pauseBtn')
   await page.tap('#options button:last-child')
   await page.tap('#start')
   await page.waitForFunction(() => !document.getElementById('overlay').hidden, null, { timeout: 120000 })

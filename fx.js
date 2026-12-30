@@ -67,6 +67,16 @@ export function sound(id) {
     case 'crouch':
       effect(1450, 120, 0.65, 0.32, 'noise')
       break
+    case 'truck':
+      effect(95, 74, 0.86, 0.08, 'sawtooth')
+      effect(187, 174, 0.37, 0.063, 'square')
+      effect(230, 217, 0.37, 0.05, 'square')
+      effect(75, 1150, 0.85, 0.17, 'noise')
+      break
+    case 'fall':
+      effect(355, 33, 0.53, 0.154, 'triangle')
+      effect(1400, 64, 0.84, 0.27, 'noise')
+      break
     case 'car':
       for (const hz of [388, 485]) {
         effect(hz, hz * 0.97, 0.48, 0.055, 'sawtooth')

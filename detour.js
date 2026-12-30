@@ -36,7 +36,7 @@ function pavement(c, w, h) {
     c.fill()
   }
 }
-function tower(c, w, h) {
+export function tower(c, w, h) {
   rect(c, gradient(c, 0, h, '#7597b2', '#52677e'), 0, 0, w, h)
   for (let x = 0; x < w; x += 80)
     for (let y = 0; y < h; y += 94) {
@@ -61,7 +61,7 @@ function city(world, first, last) {
   world.textures.glass = paint(480, 940, tower)
   world.textures.market = paint(680, 136, (c, w, h) => {
     rect(c, '#066558', 0, 0, w, h)
-    text(c, '深川駅   FUKAGAWA', 340, 92, 55, '#fff')
+    text(c, world.road ? '湾岸駅   WANGAN' : '深川駅   FUKAGAWA', 340, 92, 55, '#fff')
     rect(c, '#ffd438', 0, 112, w, 10)
   })
   const skyline = new Batch(g, world.unit, world.lit, 240)

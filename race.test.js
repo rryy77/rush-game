@@ -10,6 +10,10 @@ import {
   stages,
   tick,
   visibleWave,
+  onRoad,
+  roofAt,
+  roofOffset,
+  retryGate,
   runnerLane,
   isIncident,
   isTurn,
@@ -24,14 +28,37 @@ function rng(seed) {
   let state = seed
   return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296
 }
+// React to the stripes, then swipe while airborne. No teleporting between roofs.
+function crossRoad(r, fps) {
+  let nextSwipe = 0
+  let jumps = 0
+  while (onRoad(r) && !r.result) {
+    const floor = roofAt(r.roofs, r.distance)
+    if (!r.action && floor && floor.end - r.distance < 0.36 * r.stage.speed) {
+      assert.ok(act(r, 'jump'))
+      nextSwipe = r.elapsed + 0.15
+      jumps++
+    }
+    if (r.action && r.elapsed >= nextSwipe) {
+      const targets = r.roofs[jumps]?.lanes ?? [0]
+      if (!targets.includes(r.lane)) {
+        assert.ok(act(r, r.lane < targets[0] ? 'right' : 'left'))
+        nextSwipe = r.elapsed + 0.18
+      }
+    }
+    tick(r, 1 / fps)
+  }
+  assert.equal(jumps, r.roofs.length)
+  assert.equal(r.result, '')
+}
 for (const [i, stage] of stages.entries()) {
   test(stage.name + ' has varied, reachable layouts and shows only the nearest obstacle', () => {
     const patterns = new Set()
-    const minBarrierGap = [0.88, 0.73, 0.64, 0.73, 0.7, 0.68][i]
-    const minCrowdGap = [0.8, 0.68, 0.6, 0.63, 0.61, 0.61][i]
+    const minBarrierGap = [0.88, 0.73, 0.64, 0.73, 0.7, 0.68, 0.68][i]
+    const minCrowdGap = [0.8, 0.68, 0.6, 0.63, 0.61, 0.61, 0.61][i]
     for (let seed = 0; seed < 250; seed++) {
       const race = newRace(i, rng(seed + 3298))
-      assert.equal(visibleWave(race), stage.entrance ? race.rows[0] : null)
+      assert.equal(visibleWave(race), stage.entrance && !stage.roadLength ? race.rows[0] : null)
       let last = 0
       let previousKind = ''
       let lastGate = -Infinity
@@ -45,8 +72,8 @@ for (const [i, stage] of stages.entries()) {
       assert.equal(events.filter((row) => row.kind === 'car').length, i >= 2 ? 2 : 0)
       assert.equal(events.filter((row) => row.kind === 'drone').length, i >= 4 ? 3 : 0)
       const gaps = events.filter((row) => row.kind === 'collapse')
-      assert.equal(gaps.length, i === 5 ? 3 : 0)
-      if (i === 5) {
+      assert.equal(gaps.length, stage.detour ? 3 : 0)
+      if (stage.detour) {
         assert.ok(
           platform
             .filter((r) => r.kind !== 'person')
@@ -55,7 +82,7 @@ for (const [i, stage] of stages.entries()) {
         )
         for (const gap of gaps) assert.ok(gap.approach > 1.25)
       }
-      assert.equal(race.rows.length - platform.length, i === 5 ? 8 : i >= 3 ? 4 : 0)
+      assert.equal(race.rows.length - platform.length, stage.detour ? 8 : i >= 3 ? 4 : 0)
       if (i >= 3)
         assert.ok(
           race.rows.slice(stage.entrance ? 2 : 0, stage.entrance ? 6 : 4).every((row) => row.kind === 'kids'),
@@ -140,7 +167,7 @@ for (const [i, stage] of stages.entries()) {
         }
       }
       assert.ok(streak >= 2 && streak <= 4)
-      assert.equal(people, [15, 20, 26, 24, 25, 28][i])
+      assert.equal(people, [15, 20, 26, 24, 25, 28, 28][i])
       assert.equal(race.rows.length, stage.waves)
       assert.ok(last < stage.distance - stage.speed * 1.2)
     }
@@ -150,6 +177,7 @@ for (const [i, stage] of stages.entries()) {
     for (const fps of [10, 30, 60, 120]) {
       for (let seed = 0; seed < 32; seed++) {
         const race = newRace(i, rng(seed + 1538))
+        crossRoad(race, fps)
         let wait = 0
         while (!race.result) {
           tick(race, 1 / fps)
@@ -185,7 +213,11 @@ for (const [i, stage] of stages.entries()) {
   })
   test('Fourth hit stops ' + stage.name + ' immediately, even with time left', () => {
     const race = newRace(i)
-    while (!race.result) tick(race, 1 / 60)
+    crossRoad(race, 60)
+    while (!race.result || race.result === 'blocked') {
+      if (race.result === 'blocked') assert.ok(retryGate(race))
+      tick(race, 1 / 60)
+    }
     assert.equal(race.faults, 4)
     assert.equal(race.result, 'out')
     assert.ok(race.remaining > 0)
@@ -198,15 +230,17 @@ for (const [i, stage] of stages.entries()) {
   })
   test('Three hits still allow boarding at ' + stage.name, () => {
     const race = newRace(i, rng(200))
+    crossRoad(race, 60)
     let acted = -1
     while (!race.result) {
       const row = visibleWave(race)
       if (row && acted !== race.next && row.at - race.distance < stage.speed * 0.4) {
         acted = race.next
-        const miss = race.faults < 3
+        const miss = race.faults < 3 && row.kind !== 'icoca' && row.kind !== 'gate'
         if (row.open.length) {
           const target = miss ? lanes.find((l) => !row.open.includes(l)) : row.open[0]
           while (race.lane !== target) assert.ok(act(race, target > race.lane ? 'right' : 'left'))
+          if (row.kind === 'gate') assert.ok(act(race, 'jump'))
         } else if (!miss) assert.ok(act(race, requiredAction(row.kind)))
       }
       tick(race, 1 / 60)
@@ -302,7 +336,7 @@ test('Barriers require the appropriate action within the timing window', () => {
 })
 
 test('Drones cover left, centre and right once each, in random order, independent of player movement', () => {
-  for (const stage of [4, 5]) {
+  for (const stage of [4, 5, 6]) {
     const patterns = new Set()
     const targets = new Set()
     for (let seed = 1; seed <= 120; seed++) {
@@ -421,6 +455,16 @@ test('Only a card, the lit gate and a well-timed jump clear the gate without a h
         if (jump) act(race, 'jump')
         while (!gate.passed) tick(race, 0.02)
         assert.equal(race.faults, pick && atGate && jump ? 0 : 1)
+        assert.equal(race.result, pick && atGate && jump ? '' : 'blocked')
+        if (race.result === 'blocked') {
+          const stopped = race.distance
+          tick(race, 1)
+          assert.equal(race.distance, stopped)
+          assert.ok(retryGate(race))
+          assert.equal(race.faults, 1)
+          assert.equal(race.remaining, race.stage.limit - 2)
+          assert.equal(visibleWave(race).kind, 'icoca')
+        }
         assert.equal(race.hasCard, false)
       }
 })
@@ -438,4 +482,80 @@ test('The monster and the work barrier each need their own edge lane, even when 
       assert.equal(r.faults, Number(lane !== (kind === 'escape' ? -2 : 2)))
       assert.equal(r.rows[r.next].outside, kind === 'escape')
     }
+})
+
+test('Stage 7 has distinct two-lane queues, three oncoming trucks and reachable landings', () => {
+  const paths = new Set()
+  for (let seed = 0; seed < 500; seed++) {
+    const r = newRace(6, rng(seed))
+    const roofs = r.roofs
+    assert.equal(roofs.length, 12)
+    assert.equal(roofs.filter((roof) => roof.truck).length, 3)
+    assert.ok(roofs[0].lanes.includes(r.lane))
+    assert.ok(visibleWave(r) === null)
+    paths.add(roofs.map((v) => v.lanes[0]).join())
+    for (const [i, roof] of roofs.entries()) {
+      assert.equal(roof.lanes.length, 2)
+      assert.equal(roof.lanes[1], roof.lanes[0] + 1)
+      assert.ok(roof.lanes.every((l) => lanes.includes(l)))
+      assert.equal(roofAt(roofs, roof.start + 0.05), roof)
+      assert.equal(roofAt(roofs, roof.end + 0.05), undefined)
+      assert.equal(roofOffset(roofs, i, roof.start), 0)
+      if (roof.truck) {
+        assert.ok(roofOffset(roofs, i, roof.start - 12) > roofOffset(roofs, i, roof.start - 6))
+        assert.ok(roof.height > 0)
+      }
+      const targets = roofs[i + 1]?.lanes ?? r.rows[0].open
+      assert.notDeepEqual(roof.lanes, targets)
+      for (const lane of roof.lanes) assert.ok(targets.some((t) => Math.abs(t - lane) <= 2))
+      const gap = (roofs[i + 1]?.start ?? r.stage.roadLength) - roof.end
+      assert.ok(gap > 2 && gap < duration * r.stage.speed * 0.5)
+    }
+  }
+  assert.ok(paths.size > 80)
+})
+
+test('Road ends the run on the first missed roof, including sideways falls and bad landings', () => {
+  for (const reason of ['walk', 'side', 'landing', 'early', 'last']) {
+    const r = newRace(6, rng(8))
+    const first = r.roofs[0]
+    if (reason === 'side') {
+      act(r, first.lanes[0] === 0 ? 'left' : 'right')
+    }
+    if (reason === 'landing' || reason === 'early') {
+      r.distance = first.end - (reason === 'early' ? 0.68 : 0.34) * r.stage.speed
+      act(r, 'jump')
+      const lane = lanes.find((l) => !r.roofs[1].lanes.includes(l))
+      while (r.lane !== lane) act(r, r.lane > lane ? 'left' : 'right')
+    }
+    if (reason === 'last') {
+      const last = r.roofs.at(-1)
+      r.lane = last.lanes[0]
+      r.distance = last.end - 0.1
+    }
+    for (let n = 0; n < 130 && !r.result; n++) tick(r, 1 / 60)
+    assert.equal(r.result, 'fall', reason)
+    assert.equal(r.faults, 0)
+    assert.ok(!act(r, 'jump'))
+    assert.equal(r.next, 0)
+  }
+})
+
+test('The seventh stage gate rejects an empty hand and keeps road progress on a retry', () => {
+  const r = newRace(6, rng(16))
+  crossRoad(r, 30)
+  while (!r.rows[0].passed) tick(r, 1 / 60)
+  assert.ok(!r.hasCard)
+  const gate = r.rows[1]
+  while (r.lane !== gate.open[0]) act(r, r.lane < gate.open[0] ? 'right' : 'left')
+  while (gate.at - r.distance > 0.41 * r.stage.speed) tick(r, 1 / 60)
+  act(r, 'jump')
+  while (!gate.passed) tick(r, 1 / 60)
+  assert.equal(r.result, 'blocked')
+  assert.ok(retryGate(r))
+  assert.equal(r.distance, r.stage.roadLength)
+  assert.equal(r.remaining, 53)
+  assert.equal(r.next, 0)
+  assert.ok(!onRoad(r))
+  assert.ok(!retryGate(r))
 })

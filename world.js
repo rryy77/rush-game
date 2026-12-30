@@ -3,6 +3,7 @@ import { makeTextures } from './textures.js'
 import { Batch, Crowd, makeHands, moveHands } from './models.js'
 import { stairLength, stairEye, stairPitch, buildStairs } from './stairs.js'
 import { Collapse, floorPanel } from './collapse.js'
+import { Road } from './road.js'
 import { Entrance } from './entrance.js'
 import { Detour, streetX } from './detour.js'
 import { Incidents } from './incidents.js'
@@ -89,7 +90,8 @@ export class Platform {
     this.gates = []
     this.accent = stage.color
     this.pits = race.rows.filter((row) => row.kind === 'collapse').map((row) => new Collapse(this, row))
-    this.stairStart = (stage.entrance ?? 0) * stage.speed
+    this.stairStart = (stage.entrance ?? 0) * stage.speed + (stage.roadLength ?? 0)
+    this.road = stage.roadLength ? new Road(this, race) : null
     this.entrance = stage.entrance ? new Entrance(this, race, this.stairStart) : null
     this.detour = stage.detour ? new Detour(this, race) : null
     if (stage.stairs) buildStairs(this, this.stairStart)
@@ -255,6 +257,8 @@ export class Platform {
     const wave = demo ? null : visibleWave(r)
     this.entrance?.update(r)
     const route = this.detour?.update(this, r)
+    const street = this.road?.update(this, r)
+    const fall = smooth(r.fallTime / 0.48)
     this.actors.position.x = wave?.outside ? streetX : 0
     let edge = 0,
       stumble = 0
@@ -276,7 +280,9 @@ export class Platform {
     camera.position.set(
       (route?.x ?? 0) + r.x * (1 - enter) + 4.56 * enter + 0.041 * step,
       (r.stage.stairs ? stairEye(d - this.stairStart) : 0) +
-        1.54 -
+        1.54 +
+        (street?.height ?? 0) -
+        1.95 * fall -
         0.54 * stumble +
         0.035 * step * step +
         0.94 * jump -
@@ -288,13 +294,15 @@ export class Platform {
     camera.rotation.set(
       -(r.stage.stairs ? stairPitch(d - this.stairStart) : 0) -
         0.014 -
+        (street?.pitch ?? 0) -
+        0.33 * fall -
         0.145 * edge -
         0.083 * stumble -
         0.042 * jump +
         0.006 * step +
         shake,
       (route?.yaw ?? 0) - (turn * PI) / 2,
-      -lean * 0.072 - 0.013 * step + shake,
+      -lean * 0.072 - 0.013 * step + shake + fall * 0.18,
     )
 
     moveHands(this.hands, camera, step, jump, crouch, enter)

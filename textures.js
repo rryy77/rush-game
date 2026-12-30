@@ -207,7 +207,7 @@ function sign(c, w, h, stage) {
   text(c, stage.name, 256, 100, 77, '#182231')
   text(
     c,
-    ['Asahicho', 'Aobadai', 'Chuo', 'Sakurazaka', 'Shintoshin', 'Fukagawa'][stage.index],
+    ['Asahicho', 'Aobadai', 'Chuo', 'Sakurazaka', 'Shintoshin', 'Fukagawa', 'Wangan'][stage.index],
     256,
     133,
     29,

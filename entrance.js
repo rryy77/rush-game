@@ -47,19 +47,23 @@ export class Entrance {
     world.scene.add(hall)
     const frame = new Batch(hall, world.unit, world.lit, 260)
     const lights = new Batch(hall, world.unit, world.led, 80)
-    const length = end + 3.2
+    const start = race.stage.roadLength ?? -3.2
+    const length = end - start
     const mid = length / 2 - end
     frame.add(0, 4.54, mid, 9.6, 0.18, length, 0x627186)
-    for (let z = 3.2 - end, n = 0; z < 3.2; z += 6.4, n++) {
-      world.panel(hall, 'floor', -0.9, 0, z, 9.6, 6.4, -PI / 2)
+    // Trim the last tile so the hall cannot cover the final road gap.
+    for (let n = 0; n < Math.ceil(length / 6.4); n++) {
+      const tile = Math.min(6.4, length - n * 6.4)
+      const z = -end + n * 6.4 + tile / 2
+      world.panel(hall, 'floor', -0.9, 0, z, 9.6, tile, -PI / 2)
       frame.add(0, 4.36, z, 8, 0.22, 0.22, navy)
       for (const side of [-1, 1]) {
-        world.panel(hall, 'wall', side * 3.83, 2.22, z, 6.4, 4.44, 0, (-side * PI) / 2)
+        world.panel(hall, 'wall', side * 3.83, 2.22, z, tile, 4.44, 0, (-side * PI) / 2)
         frame.add(side * 3.42, 2.21, z, 0.42, 4.42, 0.69, 0xa1b3c0)
         frame.add(side * 3.42, 2.94, z, 0.44, 0.46, 0.71, world.accent)
         frame.add(side * 3.42, 0.39, z, 0.44, 0.78, 0.71, navy)
-        frame.add(side * 1.6, 4.2, z, 0.46, 0.12, 6.31, navy)
-        lights.add(side * 1.6, 4.13, z, 0.33, 0.046, 5.97)
+        frame.add(side * 1.6, 4.2, z, 0.46, 0.12, tile - 0.09, navy)
+        lights.add(side * 1.6, 4.13, z, 0.33, 0.046, tile - 0.43)
         if (n % 2)
           world.panel(
             hall,

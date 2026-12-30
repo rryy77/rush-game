@@ -1,6 +1,18 @@
 import './style.css'
 import { bindSwipes } from './swipe.js'
-import { lanes, stages, newRace, act, tick, isIncident, isTurn, visibleWave, hitLimit } from './race.js'
+import {
+  lanes,
+  stages,
+  newRace,
+  act,
+  tick,
+  retryGate,
+  onRoad,
+  isIncident,
+  isTurn,
+  visibleWave,
+  hitLimit,
+} from './race.js'
 import { sound, unlock, toggle, enabled } from './fx.js'
 
 const el = (id) => document.getElementById(id)
@@ -147,6 +159,29 @@ function pause() {
     ['タイトルに戻る', home],
   ])
 }
+function gateBlocked() {
+  mode = 'result'
+  const msg = race.hasCard
+    ? '緑に光る改札のレーンで<br>ジャンプしよう。'
+    : '青いICOCAと同じレーンを走って<br>カードを拾おう。'
+  modal(
+    'GATE CLOSED',
+    race.hasCard ? '改札でストップ！' : 'ICOCA がない！',
+    '<p>' + msg + '</p><div class="score">衝突回数<b>' + race.faults + ' / ' + hitLimit + '</b></div>',
+    [
+      [
+        '改札から再挑戦',
+        () => {
+          if (!retryGate(race)) return
+          step = race.distance
+          world.render(race, 0)
+          ready(1.6)
+        },
+      ],
+      ['タイトルに戻る', home],
+    ],
+  )
+}
 function result(won) {
   mode = 'result'
   const final = race.index === stages.length - 1
@@ -156,16 +191,19 @@ function result(won) {
     home,
   ])
   const out = race.result === 'out'
+  const fell = race.result === 'fall'
   const msg = won
     ? final
       ? '全ステージ制覇！ 今日も出勤成功！'
       : '発車に間に合いました！'
-    : out
-      ? '4回ぶつかりました。'
-      : '電車が発車しました。'
+    : fell
+      ? '屋根の黄色い線でジャンプして、<br>空中で次の車に移ろう。'
+      : out
+        ? '4回ぶつかりました。'
+        : '電車が発車しました。'
   modal(
-    won ? (final ? 'ALL CLEAR' : 'STAGE CLEAR') : out ? 'GAME OVER' : 'TIME UP',
-    won ? '乗車成功！' : out ? '衝突でアウト！' : '乗り遅れた…',
+    won ? (final ? 'ALL CLEAR' : 'STAGE CLEAR') : out || fell ? 'GAME OVER' : 'TIME UP',
+    won ? '乗車成功！' : fell ? '車道に落下！' : out ? '衝突でアウト！' : '乗り遅れた…',
     '<p>STAGE ' +
       stageNumber() +
       '　' +
@@ -186,6 +224,18 @@ function result(won) {
 }
 function eventNotice() {
   if (!race.stage.entrance || mode === 'board' || mode === 'result') return ''
+  if (onRoad(race)) {
+    if (mode === 'ready' || race.elapsed < 1.05) return '屋根の端でジャンプ！ 空中で左右移動'
+    const truck = race.roofs.find((roof) => roof.truck && roof.start > race.distance)
+    if (truck && truck.start - race.distance < 17) {
+      if (!truck.heard && mode === 'run') {
+        sound('truck')
+        truck.heard = true
+      }
+      return '大型トラック接近！'
+    }
+    return ''
+  }
   const next = race.rows[race.next]
   const previous = race.rows[race.next - 1]
   switch (next?.kind) {
@@ -201,7 +251,7 @@ function eventNotice() {
   if (previous && race.distance - previous.at < 10) {
     if (previous.kind === 'gate') return previous.hit ? '改札エラー' : '改札通過！'
     if (previous.kind === 'escape') return '駅前通り'
-    if (previous.kind === 'return') return '深川駅　中央線ホーム'
+    if (previous.kind === 'return') return race.stage.name + '駅　中央線ホーム'
   }
   return ''
 }
@@ -244,7 +294,7 @@ function frame(now) {
     lastDemo = now
     world.render(demo, 0, true)
   }
-  if (!['ready', 'run', 'board'].includes(mode)) return
+  if (!['ready', 'run', 'board', 'fall'].includes(mode)) return
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
   last = now
   if (mode === 'ready' || mode === 'run') {
@@ -275,13 +325,22 @@ function frame(now) {
       if (!race.action) sound('step')
       step = race.distance + 1.95
     }
-    if (race.result === 'miss' || race.result === 'out') {
+    if (race.result === 'fall') {
+      sound('fall')
+      mode = 'fall'
+      resetSwipe()
+    } else if (race.result === 'blocked') {
+      gateBlocked()
+    } else if (race.result === 'miss' || race.result === 'out') {
       sound('miss')
       result(false)
     } else if (race.result === 'board') {
       mode = 'board'
       resetSwipe()
     }
+  } else if (mode === 'fall') {
+    race.fallTime += dt
+    if (race.fallTime >= 0.56) result(false)
   } else if (mode === 'board') {
     boarding += dt
     if (boarding >= 1.05 && boarding - dt < 1.05) sound('board')
@@ -313,6 +372,7 @@ el('selectStage').onclick = () => {
     '階段ダッシュ',
     '爆風とドローン',
     '改札と怪物の襲撃',
+    '車の屋根を渡れ！',
   ]
   modal('STAGE SELECT', 'ステージ選択', '', [
     ...stages.map((stage, i) => [

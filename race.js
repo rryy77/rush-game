@@ -94,6 +94,17 @@ export const stages = [
     secondGap: 0.13,
   },
 ]
+// The station section follows the same rules and pace as Fukagawa.
+const bayRoadSeconds = 17
+const station = stages[5]
+stages.push({
+  ...station,
+  name: '湾岸',
+  color: 0x00d4ec,
+  roadLength: bayRoadSeconds * station.speed,
+  distance: station.distance + bayRoadSeconds * station.speed,
+  limit: station.limit + bayRoadSeconds,
+})
 export const pitLength = 3.36
 export const hitLimit = 4
 const crossingTimes = [1.56, 2.61, 3.66, 4.71]
@@ -254,7 +265,8 @@ function schedule(stage, random) {
     for (let i = 0; i < length; i++) kinds.push('person')
   }
   // Reserve the start and finish, then give the spare time to the barriers.
-  const entry = stage.entrance ?? 0
+  const road = (stage.roadLength ?? 0) / stage.speed
+  const entry = road + (stage.entrance ?? 0)
   const firstTime = stage.stairs ? 5.74 + entry : 1.9
   const turnTime = 3
   const span = stage.distance / stage.speed - firstTime - 1.25 - (stage.detour ? 2 * turnTime : 0)
@@ -267,7 +279,7 @@ function schedule(stage, random) {
   if (Math.min(barGap, crowdGap) - 2 * jitter < 0.6) throw new RangeError('Insufficient reaction time')
   let time = firstTime
   const result = []
-  if (entry) result.push({ kind: 'icoca', time: 1.5 }, { kind: 'gate', time: entry - 0.8 })
+  if (entry) result.push({ kind: 'icoca', time: road + 1.5 }, { kind: 'gate', time: entry - 0.8 })
   for (const t of stairs) result.push({ kind: 'kids', time: entry + t })
   let barrier = 0,
     outside = false
@@ -333,10 +345,103 @@ function obstacles(stage, random) {
 }
 
 export function visibleWave(r) {
+  if (onRoad(r)) return null
   const next = r.rows[r.next]
   if (next && (next.kind === 'icoca' || next.kind === 'gate' || isTurn(next.kind))) return next
   const sight = lead[next?.kind] || next?.kids ? 1.35 : r.stage.sight
   return next && next.at - r.distance <= sight * r.stage.speed ? next : null
+}
+// Bounds are in metres along the road. The same bounds place the vehicles,
+// drive the approaching trucks, and determine whether a foot has support.
+export const onRoad = (r) => r.distance < (r.stage.roadLength ?? 0)
+const gap = 3.12
+function makeRoad(stage, random, cardLane) {
+  if (!stage.roadLength) return []
+  const trucks = [2, 5, 8].map((n) => n + Math.floor(random() * 2))
+  const roofs = []
+  let left = random() < 0.5 ? -1 : 0
+  const count = 12
+  const firstEnd = 1.72 * stage.speed
+  for (let i = 0; i < count; i++) {
+    if (i) {
+      const starts = [-2, -1, 0, 1].filter(
+        (l) =>
+          l !== left &&
+          Math.abs(l - left) <= 2 &&
+          (i < count - 1 || [l, l + 1].every((x) => Math.abs(cardLane - x) <= 2)),
+      )
+      // Two lane shifts break up long runs along one side of the street.
+      const far = starts.filter((l) => Math.abs(l - left) === 2)
+      left = i % 3 === 0 ? far[0] : starts[Math.floor(random() * starts.length)]
+    }
+    const truck = trucks.includes(i)
+    roofs.push({
+      start: i ? roofs[i - 1].end + gap : -4,
+      end: firstEnd + ((stage.roadLength - gap - firstEnd) * i) / (count - 1),
+      lanes: [left, left + 1],
+      truck,
+      height: truck ? 0.65 : 0,
+      paint: Math.floor(random() * 6),
+    })
+  }
+  return roofs
+}
+
+// Oncoming trucks brake just as the front of the cab reaches the landing
+// point. The queue behind them follows at the same spacing.
+export function roofOffset(roofs, index, distance) {
+  let offset = 0
+  for (let i = 0; i <= index; i++) {
+    const roof = roofs[i]
+    if (roof.truck) offset += 9 * smooth((roof.start - distance) / 18)
+  }
+  return offset
+}
+export function roofAt(roofs, distance) {
+  return roofs.find((roof, i) => {
+    const local = distance - roofOffset(roofs, i, distance)
+    return local >= roof.start && local <= roof.end
+  })
+}
+
+function checkFooting(r, dt) {
+  const jumping = r.action === 'jump'
+  if (jumping && r.phase < 1) {
+    r.offSide = 0
+    return
+  }
+  // A frame may end past the edge. Check the instant of landing too.
+  if (jumping) {
+    const landing = r.distance - (r.phase - 1) * duration * r.stage.speed
+    if (landing < r.stage.roadLength && !roofAt(r.roofs, landing)?.lanes.includes(r.lane)) {
+      r.result = 'fall'
+      return
+    }
+  }
+  if (!onRoad(r)) return
+  const roof = roofAt(r.roofs, r.distance)
+  if (!roof) {
+    r.result = 'fall'
+    return
+  }
+  // Allow a nearly simultaneous sideways swipe followed by a jump.
+  r.offSide = roof.lanes.includes(r.lane) ? 0 : r.offSide + dt
+  if (r.offSide > 0.17) r.result = 'fall'
+}
+
+// A locked gate never advances to the stairs. Rewind only the approach,
+// preserving the collision and its two-second penalty.
+export function retryGate(r) {
+  if (r.result !== 'blocked') return false
+  r.distance = r.stage.roadLength ?? 0
+  r.elapsed = r.distance / r.stage.speed
+  r.remaining = r.stage.limit - r.elapsed - 2 * r.faults
+  r.lane = r.x = r.from = r.phase = r.next = r.stun = r.offSide = 0
+  r.shift = 1
+  r.action = r.result = ''
+  r.hasCard = false
+  for (const row of r.rows.slice(0, 2)) row.passed = row.hit = false
+  return true
 }
 export function newRace(index, random = Math.random) {
   const stage = stages[index]
@@ -345,6 +450,9 @@ export function newRace(index, random = Math.random) {
     stage,
     index,
     rows,
+    roofs: makeRoad(stage, random, rows[0].open[0]),
+    offSide: 0,
+    fallTime: 0,
     hasCard: false,
     lane: 0,
     x: 0,
@@ -376,7 +484,7 @@ export function act(r, action) {
     r.shift = 0
   } else {
     if (action !== 'jump' && action !== 'crouch') return false
-    if (r.action && r.phase < 0.92) return false
+    if (r.action && (onRoad(r) || r.phase < 0.92)) return false
     r.action = action
     r.phase = 0
   }
@@ -393,6 +501,10 @@ export function tick(r, dt) {
   r.shift = clamp(r.shift + dt / 0.158)
   r.x = r.from + (r.lane * laneWidth - r.from) * smooth(r.shift)
   if (r.action) r.phase += dt / duration
+  if (r.roofs.length && r.distance - dt * r.stage.speed < r.stage.roadLength) {
+    checkFooting(r, dt)
+    if (r.result === 'fall') return
+  }
   const row = r.rows[r.next]
   if (row && r.distance >= row.at) {
     row.passed = true
@@ -413,7 +525,8 @@ export function tick(r, dt) {
       safe = true
     } else if (row.kind === 'gate') {
       safe = r.hasCard && linedUp && timed
-      r.hasCard = false
+      if (safe) r.hasCard = false
+      else r.result = 'blocked'
     } else if (row.open.length) safe = linedUp
     else safe = timed || (row.kind === 'drone' && outsideBlast(row, r.lane))
     if (!safe) {
