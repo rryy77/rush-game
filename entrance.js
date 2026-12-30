@@ -39,6 +39,7 @@ export class Entrance {
     const [card, gate] = race.rows
     this.card = card
     this.gate = gate
+    this.stairStart = end
     world.textures.card = paint(512, 316, ticket)
     world.textures.card.fog = false
     world.textures.checkpoint = paint(880, 160, gateSign)
@@ -144,7 +145,7 @@ export class Entrance {
     this.spark = new Batch(pickup, world.unit, world.led, 24)
   }
   update(r) {
-    this.hall.visible = r.distance < this.gate.at + 4
+    this.hall.visible = r.distance < this.stairStart
     if (!this.hall.visible) return
     this.pickup.visible = !this.card.passed
     const t = r.elapsed
