@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Batch } from './models.js'
-import { clamp, smooth, laneWidth, kidLane } from './race.js'
+import { smooth, laneWidth, kidLane, stairStart } from './race.js'
 
 const flights = 4,
   steps = 20,
@@ -116,11 +116,12 @@ export function buildStairs(world, offset) {
 
 // Bright school caps, small backpacks and a short, skipping stride.
 export function drawKids(crowd, row, race, eta) {
+  const top = stairStart(race.stage)
   for (const kid of row.kids) {
     const lane = kidLane(kid, eta)
     const x = lane * laneWidth,
       z = -row.at - kid.speed * eta
-    const floor = height(-z - (race.stage.entrance ?? 0) * race.stage.speed, true)
+    const floor = height(-z - top, true)
     const turn = kidLane(kid, eta - 0.05) - kidLane(kid, eta + 0.05)
     const angle = Math.atan(turn * 2.4)
     const pace = 16 * race.elapsed + kid.phase

@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import * as T from 'three'
 import { Saucer } from './saucer.js'
+import { Crowd } from './models.js'
+import { drawKids, stairEye } from './stairs.js'
 import { swipeDirection } from './swipe.js'
 import assert from 'node:assert/strict'
 import {
@@ -408,6 +410,36 @@ test('Jump must span both lips of a collapse. Missing costs one hit and play con
       assert.equal(r.faults, Number(missed))
       assert.equal(r.result, '')
       assert.ok(Math.abs(r.remaining - (r.stage.limit - r.elapsed - 2 * r.faults)) < 1e-7)
+    }
+  }
+})
+
+test('All four groups of children stay on the stairs or platform, including after the road and gate', () => {
+  const crowd = new Crowd(new T.Group(), new T.MeshLambertMaterial())
+  const shadow = new T.Matrix4()
+  for (const [index, stage] of stages.entries()) {
+    if (!stage.stairs) continue
+    const race = newRace(index, rng(120))
+    const top = (stage.roadLength ?? 0) + (stage.entrance ?? 0) * stage.speed
+    const rows = race.rows.filter((row) => row.kids)
+    assert.equal(rows.length, 4)
+    for (const row of rows) {
+      race.next = race.rows.indexOf(row)
+      for (const eta of [1, 0.64, 0.35, 0.05]) {
+        race.distance = row.at - eta * stage.speed
+        race.elapsed = race.distance / stage.speed
+        assert.equal(visibleWave(race), row)
+        crowd.reset()
+        drawKids(crowd, row, race, eta)
+        assert.equal(crowd.shadows.mesh.count, 4)
+        for (let i = 0; i < row.kids.length; i++) {
+          crowd.shadows.mesh.getMatrixAt(i, shadow)
+          const [x, y, z] = shadow.elements.slice(12, 15)
+          // A tread may differ from the smoothed camera path by up to one riser.
+          assert.ok(Math.abs(y - 0.029 - stairEye(-z - top)) < 0.15, stage.name + ' at ' + row.at)
+          if (eta <= 0.64) assert.ok(Math.abs(x - row.kids[i].lane * laneWidth) < 1e-5)
+        }
+      }
     }
   }
 })

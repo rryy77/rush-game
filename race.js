@@ -107,6 +107,8 @@ stages.push({
 })
 export const pitLength = 3.36
 export const hitLimit = 4
+// World distance to the top step, shared by the course, camera and children.
+export const stairStart = (stage) => (stage.roadLength ?? 0) + (stage.entrance ?? 0) * stage.speed
 const crossingTimes = [1.56, 2.61, 3.66, 4.71]
 export const lanes = [-2, -1, 0, 1, 2]
 export const laneWidth = 1.06
@@ -266,7 +268,7 @@ function schedule(stage, random) {
   }
   // Reserve the start and finish, then give the spare time to the barriers.
   const road = (stage.roadLength ?? 0) / stage.speed
-  const entry = road + (stage.entrance ?? 0)
+  const entry = stairStart(stage) / stage.speed
   const firstTime = stage.stairs ? 5.74 + entry : 1.9
   const turnTime = 3
   const span = stage.distance / stage.speed - firstTime - 1.25 - (stage.detour ? 2 * turnTime : 0)

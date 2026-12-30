@@ -7,7 +7,7 @@ import { Road } from './road.js'
 import { Entrance } from './entrance.js'
 import { Detour, streetX } from './detour.js'
 import { Incidents } from './incidents.js'
-import { clamp, laneWidth, smooth, walkerZ, visibleWave } from './race.js'
+import { clamp, laneWidth, smooth, walkerZ, visibleWave, stairStart } from './race.js'
 
 const steel = 0x55637a,
   dark = 0x293550,
@@ -90,7 +90,7 @@ export class Platform {
     this.gates = []
     this.accent = stage.color
     this.pits = race.rows.filter((row) => row.kind === 'collapse').map((row) => new Collapse(this, row))
-    this.stairStart = (stage.entrance ?? 0) * stage.speed + (stage.roadLength ?? 0)
+    this.stairStart = stairStart(stage)
     this.road = stage.roadLength ? new Road(this, race) : null
     this.entrance = stage.entrance ? new Entrance(this, race, this.stairStart) : null
     this.detour = stage.detour ? new Detour(this, race) : null
