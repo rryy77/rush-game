@@ -355,6 +355,9 @@ export function visibleWave(r) {
 // drive the approaching trucks, and determine whether a foot has support.
 export const onRoad = (r) => r.distance < (r.stage.roadLength ?? 0)
 const gap = 3.12
+// Times relative to crossing the blast. The roof marker appears before takeoff.
+export const ufoTiming = { warning: 1.58, release: 1.13, ignition: 0.36 }
+
 function makeRoad(stage, random, cardLane) {
   if (!stage.roadLength) return []
   const trucks = [2, 5, 8].map((n) => n + Math.floor(random() * 2))
@@ -371,8 +374,9 @@ function makeRoad(stage, random, cardLane) {
           (i < count - 1 || [l, l + 1].every((x) => Math.abs(cardLane - x) <= 2)),
       )
       // Two lane shifts break up long runs along one side of the street.
-      const far = starts.filter((l) => Math.abs(l - left) === 2)
-      left = i % 3 === 0 ? far[0] : starts[Math.floor(random() * starts.length)]
+      const shifts = starts.filter((l) => Math.abs(l - left) === (i % 3 === 0 ? 2 : 1))
+      const choices = shifts.length ? shifts : starts
+      left = choices[Math.floor(random() * choices.length)]
     }
     const truck = trucks.includes(i)
     roofs.push({
@@ -383,6 +387,17 @@ function makeRoad(stage, random, cardLane) {
       height: truck ? 0.65 : 0,
       paint: Math.floor(random() * 6),
     })
+  }
+  // One breather halfway across. Target the overlapping lane more often, so
+  // just steering to the nearest part of a vehicle won't dodge every blast.
+  for (let i = 1; i < count; i++) {
+    if (i === count / 2) continue
+    const roof = roofs[i]
+    const previous = roofs[i - 1].lanes
+    const near = roof.lanes[0] > previous[0] ? 0 : 1
+    const canReachFar = previous.every((from) => Math.abs(roof.lanes[1 - near] - from) <= 2)
+    const aim = canReachFar && random() < 0.68 ? near : 1 - near
+    roof.bomb = { lane: roof.lanes[aim], at: roof.start + 0.49 * stage.speed }
   }
   return roofs
 }
@@ -402,6 +417,13 @@ export function roofAt(roofs, distance) {
     const local = distance - roofOffset(roofs, i, distance)
     return local >= roof.start && local <= roof.end
   })
+}
+
+function collision(r, obstacle) {
+  obstacle.hit = true
+  r.faults++
+  r.stun = 0.45
+  r.remaining -= 2
 }
 
 function checkFooting(r, dt) {
@@ -496,14 +518,23 @@ export function tick(r, dt) {
   r.elapsed += dt
   r.remaining -= dt
   r.stun = Math.max(0, r.stun - dt)
+  const previousDistance = r.distance
   r.distance += dt * r.stage.speed
   if (r.stage.distance - r.distance < 1e-8) r.distance = r.stage.distance
   r.shift = clamp(r.shift + dt / 0.158)
   r.x = r.from + (r.lane * laneWidth - r.from) * smooth(r.shift)
   if (r.action) r.phase += dt / duration
-  if (r.roofs.length && r.distance - dt * r.stage.speed < r.stage.roadLength) {
+  if (r.roofs.length && previousDistance < r.stage.roadLength) {
     checkFooting(r, dt)
     if (r.result === 'fall') return
+    // The rising plume reaches above jump height. Score once as we cross it,
+    // including a late jump that is still in the air over the new roof.
+    for (const { bomb } of r.roofs) {
+      if (bomb && previousDistance < bomb.at && r.distance >= bomb.at) {
+        bomb.passed = true
+        if (r.lane === bomb.lane) collision(r, bomb)
+      }
+    }
   }
   const row = r.rows[r.next]
   if (row && r.distance >= row.at) {
@@ -529,12 +560,7 @@ export function tick(r, dt) {
       else r.result = 'blocked'
     } else if (row.open.length) safe = linedUp
     else safe = timed || (row.kind === 'drone' && outsideBlast(row, r.lane))
-    if (!safe) {
-      row.hit = true
-      r.faults++
-      r.stun = 0.45
-      r.remaining -= 2
-    }
+    if (!safe) collision(r, row)
   }
   if (r.phase >= 1) {
     r.action = ''

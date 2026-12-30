@@ -1,4 +1,6 @@
 import { test } from 'node:test'
+import * as T from 'three'
+import { Saucer } from './saucer.js'
 import { swipeDirection } from './swipe.js'
 import assert from 'node:assert/strict'
 import {
@@ -12,6 +14,7 @@ import {
   visibleWave,
   onRoad,
   roofAt,
+  ufoTiming,
   roofOffset,
   retryGate,
   runnerLane,
@@ -29,24 +32,32 @@ function rng(seed) {
   return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296
 }
 // React to the stripes, then swipe while airborne. No teleporting between roofs.
-function crossRoad(r, fps) {
+function crossRoad(r, fps, takeoff = 0.36, hits = 0) {
   let nextSwipe = 0
   let jumps = 0
   while (onRoad(r) && !r.result) {
     const floor = roofAt(r.roofs, r.distance)
-    if (!r.action && floor && floor.end - r.distance < 0.36 * r.stage.speed) {
+    if (!r.action && floor && floor.end - r.distance < takeoff * r.stage.speed) {
       assert.ok(act(r, 'jump'))
       nextSwipe = r.elapsed + 0.15
       jumps++
     }
     if (r.action && r.elapsed >= nextSwipe) {
-      const targets = r.roofs[jumps]?.lanes ?? [0]
+      const dest = r.roofs[jumps]
+      const targets =
+        dest?.bomb && hits > r.faults
+          ? [dest.bomb.lane]
+          : (dest?.lanes.filter((lane) => lane !== dest.bomb?.lane) ?? [0])
       if (!targets.includes(r.lane)) {
         assert.ok(act(r, r.lane < targets[0] ? 'right' : 'left'))
         nextSwipe = r.elapsed + 0.18
       }
     }
     tick(r, 1 / fps)
+  }
+  if (hits === 4) {
+    assert.equal(r.result, 'out')
+    return
   }
   assert.equal(jumps, r.roofs.length)
   assert.equal(r.result, '')
@@ -558,4 +569,89 @@ test('The seventh stage gate rejects an empty hand and keeps road progress on a 
   assert.equal(r.next, 0)
   assert.ok(!onRoad(r))
   assert.ok(!retryGate(r))
+})
+
+test('UFO throws ten bombs with a clear takeoff warning and one reachable safe lane per target', () => {
+  const patterns = new Set()
+  for (let seed = 1; seed <= 1000; seed++) {
+    const r = newRace(6, rng(seed))
+    const { speed } = r.stage
+    const targets = r.roofs.filter((roof) => roof.bomb)
+    assert.equal(targets.length, 10)
+    assert.equal(r.roofs[0].bomb, undefined)
+    assert.equal(r.roofs[6].bomb, undefined)
+    patterns.add(targets.map((roof) => roof.bomb.lane).join())
+    for (let i = 1; i < r.roofs.length; i++) {
+      const { start, end, lanes, bomb } = r.roofs[i]
+      if (!bomb) continue
+      const prev = r.roofs[i - 1]
+      assert.ok(lanes.includes(bomb.lane))
+      assert.equal(roofAt(r.roofs, bomb.at), r.roofs[i])
+      assert.ok(bomb.at - start > 0.4 * speed)
+      assert.ok(end - bomb.at > 0.6 * speed)
+      assert.ok(bomb.at - ufoTiming.warning * speed < prev.end - 0.8 * speed)
+      assert.ok(bomb.at - ufoTiming.release * speed < prev.end)
+      const safe = lanes.find((l) => l !== bomb.lane)
+      for (const from of prev.lanes) assert.ok(Math.abs(safe - from) <= 2)
+    }
+  }
+  assert.ok(patterns.size > 100)
+})
+
+test('A wide range of launch times and two airborne swipes suffice to dodge every UFO blast', () => {
+  for (const fps of [10, 30, 60]) {
+    for (const takeoff of [0.17, 0.31, 0.48]) {
+      for (let seed = 1; seed <= 40; seed++) {
+        const r = newRace(6, rng(seed))
+        crossRoad(r, fps, takeoff)
+        assert.equal(r.faults, 0)
+        assert.equal(r.roofs.filter((roof) => roof.bomb?.passed).length, 10)
+        assert.equal(visibleWave(r).kind, 'icoca')
+      }
+    }
+  }
+})
+
+test('One strike per UFO bomb, two seconds each, no loss of steering and game over on the fourth', () => {
+  for (const hits of [1, 2, 3, 4]) {
+    const r = newRace(6, rng(323))
+    crossRoad(r, 60, 0.32, hits)
+    assert.equal(r.faults, hits)
+    assert.equal(r.roofs.filter((roof) => roof.bomb?.hit).length, hits)
+    assert.ok(Math.abs(r.remaining - (r.stage.limit - r.elapsed - hits * 2)) < 1e-6)
+    assert.equal(onRoad(r), hits === 4)
+    assert.equal(r.next, 0)
+  }
+})
+
+test('All ten throws land in the marked lane and the final blast outlives the departing ship', () => {
+  const world = {
+    unit: new T.BoxGeometry(),
+    lit: new T.MeshLambertMaterial(),
+    led: new T.MeshBasicMaterial(),
+  }
+  const r = newRace(6, rng(113))
+  const ufo = new Saucer(world, new T.Group(), 2.05)
+  for (const { bomb } of r.roofs) {
+    if (!bomb) continue
+    const render = (eta) => {
+      r.distance = bomb.at - eta * r.stage.speed
+      r.elapsed = r.distance / r.stage.speed
+      ufo.update(r, 0)
+    }
+    render(ufoTiming.release + 0.12)
+    assert.ok(ufo.root.visible && ufo.craft.visible && ufo.bomb.visible)
+    assert.ok(ufo.marks.mesh.count > 0)
+    render(ufoTiming.ignition + 0.001)
+    assert.ok(ufo.root.visible && ufo.bomb.visible)
+    assert.ok(Math.abs(ufo.bomb.position.x - bomb.lane * laneWidth) < 0.01)
+    assert.ok(Math.abs(ufo.bomb.position.z + bomb.at) < 0.02)
+    render(0.18)
+    assert.ok(ufo.root.visible && ufo.flames.mesh.count > 0)
+    if (bomb === r.roofs.at(-1).bomb) {
+      assert.equal(ufo.craft.visible, false)
+      render(-0.2)
+      assert.equal(ufo.root.visible, false)
+    }
+  }
 })

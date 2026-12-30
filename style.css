@@ -708,6 +708,16 @@ h1 span b {
   }
 }
 
+/* Leave the sky above the next car clear for the pilot and the throw. */
+@media (orientation: portrait) {
+  .road .route {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(max(4.8%, env(safe-area-inset-bottom) + 14px) + 2.2rem + 4px);
+  }
+}
+
 #lanes {
   position: absolute;
   bottom: max(4.8%, calc(env(safe-area-inset-bottom) + 14px));

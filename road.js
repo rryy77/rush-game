@@ -4,17 +4,18 @@ import { laneWidth, roofOffset, smooth } from './race.js'
 import { stairEye } from './stairs.js'
 import { gradient, paint, rect, text } from './textures.js'
 import { tower } from './detour.js'
+import { Magma } from './magma.js'
+import { Saucer } from './saucer.js'
 
 const { sin, cos, PI } = Math
-const asphalt = 0x343245,
-  tire = 0x121629,
+const tire = 0x121629,
   chrome = 0xbac8cf,
   dark = 0x1b2943
 const gold = 0xffc21a,
   white = 0xf6faf7,
   deck = 2.05
 const colors = [0x12bcbe, 0xfc522b, 0xf1f5ff, 0x2085f1, 0xffaf15, 0xc73474]
-const day = new T.Color(0xffdec1)
+const day = new T.Color(0xffb691)
 const roofCenter = (roof) => (roof.lanes[0] + 0.5) * laneWidth
 function group(parent) {
   const node = new T.Group()
@@ -23,7 +24,10 @@ function group(parent) {
 }
 function signs(world) {
   const t = world.textures
-  t.roadGlass = paint(480, 940, tower)
+  t.roadGlass = paint(480, 940, (c, w, h) => {
+    tower(c, w, h)
+    rect(c, gradient(c, 0, h, '#2215465a', '#270f4c77', '#ff5b2075'), 0, 0, w, h)
+  })
   t.wangan = paint(960, 196, (c, w, h) => {
     rect(c, '#102a44', 0, 0, w, h)
     rect(c, '#01aec3', 12, 12, 171, h - 24)
@@ -159,7 +163,7 @@ function avenue(world, parent, length) {
   const b = new Batch(city, world.unit, world.lit, 120)
   const lights = new Batch(city, world.unit, world.led, 32)
   const sky = paint(4, 512, (c, w, h) =>
-    rect(c, gradient(c, 0, h, '#298adc', '#88def9', '#ffe0ae'), 0, 0, w, h),
+    rect(c, gradient(c, 0, h, '#34275f', '#bd6199', '#ffbe75'), 0, 0, w, h),
   )
   sky.side = T.BackSide
   sky.fog = false
@@ -173,7 +177,6 @@ function avenue(world, parent, length) {
   )
   dome.add(sun)
   sun.position.set(-12, 22, -86)
-  b.add(0, -0.14, -length / 2, 13.4, 0.27, length + 16, asphalt)
   // Station facade above the transfer from the final vehicle.
   const z = -length
   b.add(0, deck + 6.68, z - 3, 22, 4.34, 6, 0xd6e1de)
@@ -192,16 +195,14 @@ function avenue(world, parent, length) {
   world.panel(city, 'wangan', 0, deck + 5.89, z + 0.12, 8.5, 1.738)
   for (let j = 0; j < 3; j++) {
     const d = -32 - j * 69
-    const x = j === 1 ? 1.62 : -0.91
-    b.add(0, 8.02, d, 13.7, 0.26, 0.186, chrome)
-    b.add(x, 7.63, d, 5.83, 1.52, 0.212, dark)
-    world.panel(city, 'highway', x, 7.63, d + 0.111, 5.77, 1.43)
-    for (const s of [-1, 1]) {
-      b.add(6.28 * s, 4.1, d, 0.187, 8.21, 0.18, chrome)
-      b.add(4.82 * s, 7.43, d, 1.57, 0.61, 0.41, dark)
-      for (let k = -1; k < 2; k++)
-        lights.add(4.82 * s + 0.43 * k, 7.44, d + 0.226, 0.296, 0.29, 0.05, k === 1 ? 0xff4521 : 0x344456)
-    }
+    const s = j === 1 ? 1 : -1
+    const x = 4.84 * s
+    b.add(6.28 * s, 3.4, d, 0.187, 6.81, 0.18, chrome)
+    b.add(x, 6.4, d, 3.86, 1.04, 0.212, dark)
+    world.panel(city, 'highway', x, 6.4, d + 0.111, 3.8, 0.95)
+    b.add(x, 5.49, d, 1.57, 0.61, 0.41, dark)
+    for (let k = -1; k < 2; k++)
+      lights.add(x + 0.43 * k, 5.49, d + 0.226, 0.296, 0.29, 0.05, k === 1 ? 0xff4521 : 0x344456)
   }
   b.update()
   lights.update()
@@ -215,10 +216,9 @@ function avenue(world, parent, length) {
       box(6.66 * s, 0.076, 0, 0.73, 0.19, 16, chrome)
       box(6.25 * s, 0.56, 0, 0.093, 0.36, 16, 0x8a94af)
       box(6.25 * s, 0.83, 0, 0.104, 0.095, 16, chrome)
-      box(5.96 * s, 0.013, 0, 0.152, 0.015, 16, gold)
+      box(6.22 * s, 0.56, 0, 0.074, 0.092, 16, 0xff5213)
       for (let k = -6; k <= 6; k += 4) {
         box(6.25 * s, 0.46, k, 0.1, 0.91, 0.13, chrome)
-        for (const lane of [1.6, 4]) box(s * lane, 0.008, k, 0.12, 0.014, 2.29, white)
       }
       const h = 9 + 19 * Math.abs(cos(19 * i + 4 * s)),
         x = s * (10.45 + Math.abs(sin(i * 8)) * 2.2)
@@ -237,65 +237,6 @@ function avenue(world, parent, length) {
   return dome
 }
 
-// Shared batches let dozens of creatures reach up from between the vehicles.
-class Horde {
-  constructor(world, g) {
-    this.bulk = new Batch(g, new T.DodecahedronGeometry(0.5, 0), world.lit, 540)
-    this.spikes = new Batch(g, new T.ConeGeometry(0.5, 1, 6), world.lit, 830)
-    this.light = new Batch(g, world.unit, world.led, 400)
-    this.shade = new Batch(g, new T.CircleGeometry(0.5, 10), world.crowd.shadows.mesh.material, 96)
-  }
-  update(r, occupied) {
-    const bulk = this.bulk,
-      fang = this.spikes,
-      led = this.light
-    const parts = [bulk, fang, led, this.shade]
-    for (const b of parts) b.reset()
-    // Four offset rows across the asphalt. Leave each vehicle's footprint clear.
-    const first = Math.floor(r.distance / 3.2) - 1
-    for (let n = first; n < first + 15; n++) {
-      for (let j = -2; j <= 2; j++) {
-        const seed = n * 1.337 + j * 4.65
-        const d = n * 3.2 + sin(seed) * 1.19
-        if (d > r.stage.roadLength - 0.65) continue
-        const x = j * 2.27 + 0.48 * cos(seed * 5)
-        if (occupied.some((v) => Math.abs(x - v.x) < 1.77 && d > v.start - 0.55 && d < v.end + 0.55)) continue
-        const t = seed * 9 + r.elapsed * 6,
-          z = -d
-        const y = 1.18 + 0.17 * sin(t) + 0.21 * sin(seed * 2.41)
-        const hide = n % 2 ? 0x423259 : 0x50294b
-        const bone = 0xffc76b
-        this.shade.add(x, 0.029, z, 1.68, 1.96, 1, undefined, -PI / 2)
-        bulk.add(x, 0.49, z - 0.21, 1.41, 1.29, 1.18, hide)
-        bulk.add(x, y, z, 1.37, 1.14, 1.27, 0x201b39)
-        bulk.add(x, y + 0.036, z + 0.24, 1.18, 0.87, 1.18, hide, -0.69)
-        bulk.add(x, y + 0.094, z + 0.54, 0.94, 0.6, 0.81, 0x1b0b26, -0.66)
-        for (const s of [-1, 1]) {
-          fang.add(x + s * 0.52, y + 0.574, z - 0.084, 0.25, 0.65, 0.273, bone, -0.47, 0, -s * 0.52)
-          led.add(x + s * 0.229, y + 0.407, z + 0.587, 0.311, 0.127, 0.164, 0xff4510, -0.66, 0, 0.38 * s)
-          for (let k = 1; k <= 2; k++) {
-            fang.add(
-              x + s * (0.165 * k - 0.066),
-              y + 0.219,
-              z + 0.819,
-              0.133,
-              0.247,
-              0.13,
-              0xffefbc,
-              PI - 0.71,
-            )
-          }
-          const arm = y - 0.31 + s * cos(t) * 0.32
-          bulk.add(x + s * 0.704, arm, z + 0.05, 0.396, 1.37, 0.45, hide, 0.4, 0, -s * 0.25)
-          bulk.add(x + s * 0.814, arm + 0.593, z + 0.36, 0.44, 0.48, 0.42, 0x251838)
-          fang.add(x + s * 0.818, arm + 0.855, z + 0.44, 0.224, 0.478, 0.26, bone, 0.65, 0, s * 0.38)
-        }
-      }
-    }
-    for (const b of parts) b.update()
-  }
-}
-
 export class Road {
   constructor(world, race) {
     const g = (this.root = group(world.scene))
@@ -303,7 +244,8 @@ export class Road {
     signs(world)
     this.dome = avenue(world, g, race.stage.roadLength)
     this.convoys = race.roofs.map((roof, i) => traffic(world, g, roof, i))
-    this.horde = new Horde(world, g)
+    this.magma = new Magma(world, g, race.stage.roadLength)
+    this.saucer = new Saucer(world, g, deck)
   }
   update(world, r) {
     const d = r.distance
@@ -315,7 +257,6 @@ export class Road {
     world.scene.fog.far += 25 * outdoor
     world.scene.fog.near = 5.5 + 6 * outdoor
     this.dome.position.z = -d
-    const occupied = []
     let height = 0
     r.roofs.forEach((roof, i) => {
       const shift = roofOffset(r.roofs, i, d)
@@ -326,11 +267,13 @@ export class Road {
       if (!g.visible) return
       const x = roofCenter(roof)
       g.position.set(x, 0, -start)
-      occupied.push({ x, start, end })
       if (roof.truck)
         height += roof.height * smooth((d - roof.start + 4) / 6) * smooth((roof.end + 4 - d) / 6)
     })
-    this.horde.update(r, occupied)
-    return { height, pitch: 0.29 * smooth((left + 1) / 8) }
+    this.magma.update(r)
+    this.saucer.update(r, height)
+    // Keep both the pilot and the next jump in view on wider screens.
+    const pitch = Math.min(0.24, (world.camera.fov * PI) / 360 - 0.44)
+    return { height, pitch: pitch * smooth((left + 1) / 8) }
   }
 }

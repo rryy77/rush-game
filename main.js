@@ -8,6 +8,7 @@ import {
   tick,
   retryGate,
   onRoad,
+  ufoTiming,
   isIncident,
   isTurn,
   visibleWave,
@@ -197,13 +198,13 @@ function result(won) {
       ? '全ステージ制覇！ 今日も出勤成功！'
       : '発車に間に合いました！'
     : fell
-      ? '屋根の黄色い線でジャンプして、<br>空中で次の車に移ろう。'
+      ? '屋根の黄色い矢印でジャンプ！<br>赤い×を避けて次の車に着地しよう。'
       : out
         ? '4回ぶつかりました。'
         : '電車が発車しました。'
   modal(
     won ? (final ? 'ALL CLEAR' : 'STAGE CLEAR') : out || fell ? 'GAME OVER' : 'TIME UP',
-    won ? '乗車成功！' : fell ? '車道に落下！' : out ? '衝突でアウト！' : '乗り遅れた…',
+    won ? '乗車成功！' : fell ? 'マグマに落下！' : out ? '衝突でアウト！' : '乗り遅れた…',
     '<p>STAGE ' +
       stageNumber() +
       '　' +
@@ -225,16 +226,7 @@ function result(won) {
 function eventNotice() {
   if (!race.stage.entrance || mode === 'board' || mode === 'result') return ''
   if (onRoad(race)) {
-    if (mode === 'ready' || race.elapsed < 1.05) return '屋根の端でジャンプ！ 空中で左右移動'
-    const truck = race.roofs.find((roof) => roof.truck && roof.start > race.distance)
-    if (truck && truck.start - race.distance < 17) {
-      if (!truck.heard && mode === 'run') {
-        sound('truck')
-        truck.heard = true
-      }
-      return '大型トラック接近！'
-    }
-    return ''
+    return mode === 'ready' ? '屋根の端でジャンプ！ 赤い×を避けろ' : ''
   }
   const next = race.rows[race.next]
   const previous = race.rows[race.next - 1]
@@ -256,6 +248,7 @@ function eventNotice() {
   return ''
 }
 function updateHud() {
+  el('hud').classList.toggle('road', onRoad(race))
   const notice = eventNotice()
   const event = el('eventNotice')
   event.hidden = !notice
@@ -304,7 +297,19 @@ function frame(now) {
   if (mode === 'run') {
     const before = race.faults
     const previous = race.rows[race.next]
+    const lastDistance = race.distance
     tick(race, dt)
+    if (onRoad(race)) {
+      for (const { bomb } of race.roofs) {
+        if (!bomb) continue
+        const crossed = (lead) => {
+          const at = bomb.at - lead * race.stage.speed
+          return lastDistance < at && race.distance >= at
+        }
+        if (crossed(ufoTiming.release)) sound('throw')
+        if (crossed(ufoTiming.ignition)) sound('burst')
+      }
+    }
     const row = visibleWave(race)
     if (
       previous?.passed &&
@@ -372,7 +377,7 @@ el('selectStage').onclick = () => {
     '階段ダッシュ',
     '爆風とドローン',
     '改札と怪物の襲撃',
-    '車の屋根を渡れ！',
+    'マグマとUFOの襲撃',
   ]
   modal('STAGE SELECT', 'ステージ選択', '', [
     ...stages.map((stage, i) => [

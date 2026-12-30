@@ -67,11 +67,9 @@ export function sound(id) {
     case 'crouch':
       effect(1450, 120, 0.65, 0.32, 'noise')
       break
-    case 'truck':
-      effect(95, 74, 0.86, 0.08, 'sawtooth')
-      effect(187, 174, 0.37, 0.063, 'square')
-      effect(230, 217, 0.37, 0.05, 'square')
-      effect(75, 1150, 0.85, 0.17, 'noise')
+    case 'throw':
+      effect(1180, 235, 0.34, 0.052, 'triangle')
+      effect(2800, 170, 0.56, 0.13, 'noise')
       break
     case 'fall':
       effect(355, 33, 0.53, 0.154, 'triangle')

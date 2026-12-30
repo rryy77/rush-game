@@ -99,7 +99,8 @@ try {
             return
           }
           if (distance - takeoff < stage.speed * 0.12) return
-          const open = roofs[roof + 1]?.lanes ?? [0]
+          const dest = roofs[roof + 1]
+          const open = dest?.lanes.filter((l) => l !== dest.bomb?.lane) ?? [0]
           if (!open.includes(lane)) {
             const direction = lane < open[0] ? 1 : -1
             swipe(direction === 1 ? 'right' : 'left')
@@ -148,9 +149,13 @@ try {
   await page.tap('#options button:last-child')
   await page.tap('#selectStage')
   await page.tap('#options button:nth-child(7)')
-  await page.waitForFunction(() => document.getElementById('heading').textContent === '車道に落下！', null, {
-    timeout: 75000,
-  })
+  await page.waitForFunction(
+    () => document.getElementById('heading').textContent === 'マグマに落下！',
+    null,
+    {
+      timeout: 75000,
+    },
+  )
   assert.equal(await page.innerText('#hits'), '0 / 4')
   await page.tap('#options button:last-child')
   await page.tap('#selectStage')
