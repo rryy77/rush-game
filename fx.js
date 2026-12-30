@@ -89,6 +89,23 @@ export function sound(id) {
         effect(2600, 800, 0.084, 0.045, 'noise', 0.14 * j)
       }
       break
+    case 'icoca':
+      effect(970, 1810, 0.18, 0.082)
+      effect(2160, 2250, 0.14, 0.046, 'sine', 0.07)
+      break
+    case 'gate':
+      effect(2050, 2070, 0.12, 0.052)
+      effect(2050, 2070, 0.12, 0.052, 'sine', 0.13)
+      break
+    case 'escape':
+    case 'return':
+      effect(180, 48, 1.14, 0.24, 'noise')
+      if (id === 'escape') {
+        effect(64, 129, 0.55, 0.075, 'sawtooth', 0.18)
+        effect(126, 32, 1.06, 0.071, 'sawtooth', 0.6)
+      }
+      for (let j = 0; j < 9; j++) effect(1850, 90, 0.34, 0.14, 'noise', 0.07 * j)
+      break
     case 'collapse':
       effect(2550, 290, 0.25, 0.19, 'noise')
       effect(115, 34, 0.86, 0.11, 'triangle', 0.29)

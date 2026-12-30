@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { laneWidth } from './race.js'
 
-function paint(w, h, draw) {
+export function paint(w, h, draw) {
   const c = document.createElement('canvas')
   c.width = w
   c.height = h
@@ -12,7 +12,7 @@ function paint(w, h, draw) {
   texture.anisotropy = 4
   return new T.MeshBasicMaterial({ map: texture })
 }
-function rect(c, color, x, y, w, h, r = 0) {
+export function rect(c, color, x, y, w, h, r = 0) {
   c.fillStyle = color
   if (!r) c.fillRect(x, y, w, h)
   else {
@@ -21,13 +21,13 @@ function rect(c, color, x, y, w, h, r = 0) {
     c.fill()
   }
 }
-function text(c, value, x, y, size, color, align = 'center') {
+export function text(c, value, x, y, size, color, align = 'center') {
   c.font = '900 ' + size + 'px MP,sans-serif'
   c.fillStyle = color
   c.textAlign = align
   c.fillText(value, x, y)
 }
-function gradient(c, y, h, ...colors) {
+export function gradient(c, y, h, ...colors) {
   const g = c.createLinearGradient(0, y, 0, y + h)
   colors.forEach((col, i) => g.addColorStop(i / (colors.length - 1), col))
   return g

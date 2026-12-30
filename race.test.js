@@ -12,6 +12,8 @@ import {
   visibleWave,
   runnerLane,
   isIncident,
+  isTurn,
+  outsideBlast,
   kidLane,
   requiredAction,
   duration,
@@ -29,14 +31,15 @@ for (const [i, stage] of stages.entries()) {
     const minCrowdGap = [0.8, 0.68, 0.6, 0.63, 0.61, 0.61][i]
     for (let seed = 0; seed < 250; seed++) {
       const race = newRace(i, rng(seed + 3298))
-      assert.equal(visibleWave(race), null)
+      assert.equal(visibleWave(race), stage.entrance ? race.rows[0] : null)
       let last = 0
       let previousKind = ''
       let lastGate = -Infinity
       let streak = 0
       let people = 0
       let exits = [0]
-      const platform = race.rows.filter((row) => !row.kids)
+      const isSpecial = (kind) => isTurn(kind) || kind === 'icoca' || kind === 'gate'
+      const platform = race.rows.filter(({ kind, kids }) => !kids && !isSpecial(kind))
       const events = platform.filter((row) => isIncident(row.kind))
       assert.deepEqual(events.map((row) => row.kind).sort(), [...stage.events].sort())
       assert.equal(events.filter((row) => row.kind === 'car').length, i >= 2 ? 2 : 0)
@@ -52,8 +55,11 @@ for (const [i, stage] of stages.entries()) {
         )
         for (const gap of gaps) assert.ok(gap.approach > 1.25)
       }
-      assert.equal(race.rows.length - platform.length, i >= 3 ? 4 : 0)
-      if (i >= 3) assert.ok(race.rows.slice(0, 4).every((row) => row.kind === 'kids'))
+      assert.equal(race.rows.length - platform.length, i === 5 ? 8 : i >= 3 ? 4 : 0)
+      if (i >= 3)
+        assert.ok(
+          race.rows.slice(stage.entrance ? 2 : 0, stage.entrance ? 6 : 4).every((row) => row.kind === 'kids'),
+        )
       if (i) {
         assert.ok(
           platform
@@ -67,12 +73,20 @@ for (const [i, stage] of stages.entries()) {
       patterns.add(race.rows.map((row) => row.kind + row.open.join('')).join('/'))
       for (const row of race.rows) {
         const interval = (row.at - last) / stage.speed
-        if (row.kids) {
+        const special = isSpecial(row.kind)
+        if (special) {
+          assert.ok(interval >= 1.5)
+          assert.equal(row.open.length, 1)
+          assert.equal(row.walkers.length, 0)
+        } else if (row.kids) {
           assert.ok(interval >= 1)
+          assert.equal(row.kids.length, 4)
+          assert.equal(row.open.length, 1)
+          assert.equal(new Set(row.kids.map((k) => k.lane)).size, 4)
           assert.equal(row.kids.length + row.open.length, 5)
           for (const kid of row.kids) {
             assert.ok(!row.open.includes(kid.lane))
-            assert.equal(kidLane(kid, 0.53), kid.lane)
+            assert.equal(kidLane(kid, 0.64), kid.lane)
             assert.equal(kidLane(kid, 0), kid.lane)
             assert.ok(Math.abs(kidLane(kid, 1.03) - kid.lane) > 0.8)
           }
@@ -95,7 +109,7 @@ for (const [i, stage] of stages.entries()) {
         previousKind = row.kind
         last = row.at
         race.distance = row.at - stage.speed * 1.36
-        assert.equal(visibleWave(race), null)
+        assert.equal(visibleWave(race), special ? row : null)
         race.distance = row.at - stage.speed * 0.35
         assert.equal(visibleWave(race), row)
         race.next++
@@ -110,11 +124,13 @@ for (const [i, stage] of stages.entries()) {
           assert.equal(row.walkers.length, 2)
           assert.equal(row.open.length, 2)
         }
-        if (row.kind !== 'person' && row.kind !== 'runner' && !row.kids) continue
+        if (!special && row.kind !== 'person' && row.kind !== 'runner' && !row.kids) continue
         assert.ok(row.open.length >= 1)
-        for (const lane of exits) {
-          assert.ok(row.open.some((next) => Math.abs(next - lane) <= 2))
-          assert.ok(!row.open.includes(lane))
+        if (!isTurn(row.kind)) {
+          for (const lane of exits) {
+            assert.ok(row.open.some((next) => Math.abs(next - lane) <= 2))
+            assert.ok(!row.open.includes(lane))
+          }
         }
         exits = row.open
         for (const w of row.walkers) {
@@ -143,14 +159,21 @@ for (const [i, stage] of stages.entries()) {
             row.open.length &&
             !row.open.includes(race.lane) &&
             race.elapsed > wait &&
-            row.at - race.distance < stage.speed * (row.runner?.lock ?? (row.kids ? 0.54 : 0.65))
+            row.at - race.distance <
+              stage.speed *
+                (row.runner?.lock ??
+                  (isTurn(row.kind) ? 1.31 : row.kind === 'gate' ? 1.08 : row.kids ? 0.63 : 0.65))
           ) {
             const target = row.open.reduce((a, b) =>
               Math.abs(a - race.lane) < Math.abs(b - race.lane) ? a : b,
             )
             assert.ok(act(race, target > race.lane ? 'right' : 'left'))
             wait = race.elapsed + 0.17
-          } else if (!row.open.length && !race.action && row.at - race.distance < stage.speed * 0.51) {
+          } else if (
+            (!row.open.length || row.kind === 'gate') &&
+            !race.action &&
+            row.at - race.distance < stage.speed * 0.51
+          ) {
             assert.ok(act(race, requiredAction(row.kind)))
           }
         }
@@ -180,7 +203,7 @@ for (const [i, stage] of stages.entries()) {
       const row = visibleWave(race)
       if (row && acted !== race.next && row.at - race.distance < stage.speed * 0.4) {
         acted = race.next
-        const miss = race.next < 3
+        const miss = race.faults < 3
         if (row.open.length) {
           const target = miss ? lanes.find((l) => !row.open.includes(l)) : row.open[0]
           while (race.lane !== target) assert.ok(act(race, target > race.lane ? 'right' : 'left'))
@@ -271,7 +294,6 @@ test('Barriers require the appropriate action within the timing window', () => {
       const race = newRace(5)
       race.next = race.rows.findIndex((row) => row.kind === kind)
       race.distance = race.rows[race.next].at - race.stage.speed * seconds
-      if (kind === 'drone') race.rows[race.next].target = 0
       act(race, action)
       for (let i = 0; i < seconds * 60 + 1; i++) tick(race, 1 / 60)
       assert.equal(race.faults, hit)
@@ -289,25 +311,31 @@ test('Drones cover left, centre and right once each, in random order, independen
       assert.deepEqual(drops.map(Math.sign).sort(), [-1, 0, 1])
       patterns.add(drops.join())
       for (const drop of drops) targets.add(drop)
+      for (const row of rows) {
+        assert.equal(Math.abs(row.safeLane), 2)
+        assert.equal(lanes.filter((l) => outsideBlast(row, l)).length, 1)
+        assert.equal(outsideBlast(row, row.target), false)
+      }
     }
     assert.deepEqual(
       [...targets].sort((a, b) => a - b),
       lanes,
     )
     assert.ok(patterns.size >= 12)
-    for (const target of lanes)
+    for (const safeLane of [-2, 2])
       for (const finish of lanes) {
         const r = newRace(stage, rng(75))
         r.next = r.rows.findIndex((row) => row.kind === 'drone')
         const row = r.rows[r.next]
-        row.target = target
+        row.safeLane = safeLane
+        const target = (row.target = -safeLane)
         r.distance = row.at - 1.1 * r.stage.speed
         r.lane = -target
         tick(r, 0.02)
         while (r.lane !== finish) act(r, r.lane < finish ? 'right' : 'left')
         while (!row.passed) tick(r, 0.02)
         assert.equal(row.target, target)
-        assert.equal(r.faults, Math.abs(target - finish) <= 1 ? 1 : 0)
+        assert.equal(r.faults, finish === safeLane ? 0 : 1)
       }
   }
 })
@@ -337,4 +365,77 @@ test('Jump must span both lips of a collapse. Missing costs one hit and play con
       assert.ok(Math.abs(r.remaining - (r.stage.limit - r.elapsed - 2 * r.faults)) < 1e-7)
     }
   }
+})
+
+test('Stage 6 routes through the ticket hall, stairs, broken left wall, city and broken right wall', () => {
+  const cards = new Set(),
+    gates = new Set()
+  for (let seed = 0; seed < 240; seed++) {
+    const { rows, stage } = newRace(5, rng(seed))
+    const [card, gate] = rows
+    assert.equal(card.kind, 'icoca')
+    assert.equal(gate.kind, 'gate')
+    assert.notEqual(card.open[0], gate.open[0])
+    cards.add(card.open[0])
+    gates.add(gate.open[0])
+    const top = stage.entrance * stage.speed
+    assert.ok(gate.at < top && rows[2].at > top)
+    const left = rows.findIndex((x) => x.kind === 'escape'),
+      right = rows.findIndex((x) => x.kind === 'return')
+    assert.equal(left, rows.findIndex((x) => x.kind === 'collapse') + 1)
+    assert.ok(right > left)
+    assert.deepEqual(rows[left].open, [-2])
+    assert.deepEqual(rows[right].open, [2])
+    const street = rows.slice(left + 1, right)
+    assert.ok(street.filter((x) => x.kind === 'person').length >= 4)
+    assert.ok(street.some((x) => x.kind === 'drone'))
+    assert.ok(rows.slice(right + 1).some((x) => x.kind === 'collapse'))
+    for (const [i, row] of rows.entries()) {
+      assert.equal(row.outside, i > left && i <= right)
+      if (row.kind === 'collapse') assert.ok(!row.outside)
+      if (isTurn(row.kind)) {
+        assert.ok(row.approach > 1.7)
+        assert.ok(rows[i + 1].approach > 1.8)
+      }
+    }
+  }
+  assert.equal(cards.size, 4)
+  assert.equal(gates.size, 5)
+})
+
+test('Only a card, the lit gate and a well-timed jump clear the gate without a hit', () => {
+  for (const pick of [false, true])
+    for (const atGate of [false, true])
+      for (const jump of [false, true]) {
+        const race = newRace(5, rng(99))
+        const [card, gate] = race.rows
+        const move = (target) => {
+          while (race.lane !== target) assert.ok(act(race, race.lane < target ? 'right' : 'left'))
+        }
+        if (pick) move(card.open[0])
+        while (!card.passed) tick(race, 0.02)
+        assert.equal(race.hasCard, pick)
+        assert.equal(race.faults, 0)
+        move(atGate ? gate.open[0] : card.open[0])
+        while (gate.at - race.distance > 0.42 * race.stage.speed) tick(race, 0.02)
+        if (jump) act(race, 'jump')
+        while (!gate.passed) tick(race, 0.02)
+        assert.equal(race.faults, pick && atGate && jump ? 0 : 1)
+        assert.equal(race.hasCard, false)
+      }
+})
+
+test('The monster and the work barrier each need their own edge lane, even when jumping', () => {
+  for (const kind of ['escape', 'return'])
+    for (const lane of lanes) {
+      const r = newRace(5, rng(4))
+      r.next = r.rows.findIndex((x) => x.kind === kind)
+      const row = r.rows[r.next]
+      r.distance = row.at - r.stage.speed * 0.35
+      r.lane = lane
+      act(r, 'jump')
+      while (!row.passed) tick(r, 0.03)
+      assert.equal(r.faults, Number(lane !== (kind === 'escape' ? -2 : 2)))
+      assert.equal(r.rows[r.next].outside, kind === 'escape')
+    }
 })

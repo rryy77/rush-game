@@ -57,6 +57,7 @@ try {
       () => !document.getElementById('hud').hidden && document.getElementById('overlay').hidden,
     )
     const race = newRace(index++, () => 0.43)
+    if (index === 6) assert.match(await page.innerText('#eventNotice'), /ICOCA/)
     await page.evaluate(({ stage, rows }) => {
       let next = 0
       let lane = 0
@@ -87,13 +88,18 @@ try {
         const meters = Number(document.getElementById('meters').textContent.split(' ')[1])
         const seconds = (row.at - stage.distance + meters) / stage.speed
         // The next pair can be only 0.60s apart. Wait for the prior crossing.
-        if (seconds > (row.runner?.lock ?? (row.kind === 'person' ? 0.4 : 0.52))) return
+        const lead = { escape: 1.4, return: 1.4, gate: 1.2, icoca: 1, person: 0.4 }
+        if (seconds > (row.runner?.lock ?? lead[row.kind] ?? 0.52)) return
         if (row.open.length) {
           const best = row.open.reduce((a, b) => (Math.abs(a - lane) < Math.abs(b - lane) ? a : b))
           if (best !== lane) {
             swipe(best < lane ? 'left' : 'right')
             lane += Math.sign(best - lane)
             return
+          }
+          if (row.kind === 'gate') {
+            if (seconds > 0.47) return
+            swipe('jump')
           }
         } else swipe({ car: 'jump', sign: 'crouch', drone: 'jump', collapse: 'jump' }[row.kind] ?? row.kind)
         next++
@@ -107,7 +113,7 @@ try {
       await page.screenshot({ path: process.env.CAPTURE + '-game.png' })
     }
     assert.equal(await page.locator('#cue, .hint, #lanes .open, #lanes .blocked').count(), 0)
-    await page.waitForFunction(() => !document.getElementById('overlay').hidden, null, { timeout: 160000 })
+    await page.waitForFunction(() => !document.getElementById('overlay').hidden, null, { timeout: 240000 })
     await page.evaluate(() => window.observer.disconnect())
     console.log(await page.innerText('#panel'))
     assert.equal(await page.innerText('#heading'), '乗車成功！')

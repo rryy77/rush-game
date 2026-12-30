@@ -28,15 +28,16 @@ function height(d, stepped = false) {
 export function stairEye(d) {
   return (height(d - 0.9) + 2 * height(d) + height(d + 0.9)) * 0.25
 }
-export const stairPitch = (d) => 0.315 * smooth((stairLength + 2 - d) / 6)
+export const stairPitch = (d) => 0.315 * smooth((stairLength + 2 - d) / 6) * smooth((d + 5) / 5)
 
-export function buildStairs(world) {
+export function buildStairs(world, offset) {
   const accent = world.accent
   for (let n = 0; n < flights; n++) {
     const start = n * span
     const g = new T.Group()
+    g.position.z = -offset
     world.scene.add(g)
-    world.chunks.push({ object: g, z: -start - run / 2 })
+    world.chunks.push({ object: g, z: -offset - start - run / 2 })
     const blocks = new Batch(g, world.unit, world.lit, 420)
     const neon = new Batch(g, world.unit, world.led, 50)
     const box = (x, y, d, w, h, l, color) => blocks.add(x, y, -d, w, h, l, color)
@@ -119,7 +120,7 @@ export function drawKids(crowd, row, race, eta) {
     const lane = kidLane(kid, eta)
     const x = lane * laneWidth,
       z = -row.at - kid.speed * eta
-    const floor = height(-z, true)
+    const floor = height(-z - (race.stage.entrance ?? 0) * race.stage.speed, true)
     const turn = kidLane(kid, eta - 0.05) - kidLane(kid, eta + 0.05)
     const angle = Math.atan(turn * 2.4)
     const pace = 16 * race.elapsed + kid.phase

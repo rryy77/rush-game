@@ -20,7 +20,7 @@ function mesh(parent, geometry, material) {
 
 export class Drone {
   constructor(world) {
-    const root = (this.root = group(world.scene))
+    const root = (this.root = group(world.actors))
     const body = (this.body = group(root))
     const shell = new Batch(body, world.unit, world.lit, 32)
     const lights = (this.lights = new Batch(body, world.unit, world.led, 12))
@@ -85,7 +85,7 @@ export class Drone {
       opacity: 0.34,
       depthWrite: false,
     })
-    this.zone = new Batch(root, world.unit, wash, 3)
+    this.zone = new Batch(root, world.unit, wash, 4)
     this.marks = new Batch(root, world.unit, world.led, 76)
     this.blast = mesh(
       root,
@@ -128,7 +128,7 @@ export class Drone {
     this.zone.reset()
     this.zone.mesh.material.opacity = 0.28 + 0.17 * sin(30 * time)
     for (const l of lanes) {
-      if (outsideBlast(lane, l)) continue
+      if (outsideBlast(row, l)) continue
       const cx = l * laneWidth
       this.zone.add(cx, 0.018, z, 0.99, 0.02, 2.28)
       for (const s of [-1, 1]) {
@@ -140,13 +140,15 @@ export class Drone {
     const u = clamp((0.16 - eta) / 0.16)
     this.blast.visible = u > 0
     if (u > 0) {
-      this.blast.position.set(x, 0.131, z)
-      this.blast.scale.set(0.27 + u * 1.32, 0.23 + u * 0.94, 1.48)
+      const center = (-row.safeLane * laneWidth) / 4
+      const spread = x + (center - x) * smooth(u)
+      this.blast.position.set(spread, 0.131, z)
+      this.blast.scale.set(0.27 + u * (2 * laneWidth - 0.27), 0.23 + u * 0.94, 1.48)
       for (let i = 0; i < 28; i++) {
         const a = i * 2.4,
           rad = (0.16 + 0.95 * u) * (0.8 + 0.37 * sin(4 * i))
         this.marks.add(
-          x + cos(a) * rad,
+          spread + cos(a) * rad * (1 + 0.53 * u),
           0.1 + (0.22 + (0.39 * (i % 3)) / 2) * sin(PI * u),
           z + 0.64 * sin(a) * rad,
           0.066,

@@ -3,6 +3,8 @@ import { makeTextures } from './textures.js'
 import { Batch, Crowd, makeHands, moveHands } from './models.js'
 import { stairLength, stairEye, stairPitch, buildStairs } from './stairs.js'
 import { Collapse, floorPanel } from './collapse.js'
+import { Entrance } from './entrance.js'
+import { Detour, streetX } from './detour.js'
 import { Incidents } from './incidents.js'
 import { clamp, laneWidth, smooth, walkerZ, visibleWave } from './race.js'
 
@@ -74,7 +76,9 @@ export class Platform {
     this.scene.add(key, rim, new T.HemisphereLight(0xe8f6ff, 0xacbad9, 2.04))
     this.lit = new T.MeshLambertMaterial()
     this.led = new T.MeshBasicMaterial({ color: 0xefffff })
-    this.crowd = new Crowd(this.scene, this.lit)
+    this.actors = new T.Group()
+    this.scene.add(this.actors)
+    this.crowd = new Crowd(this.actors, this.lit)
     this.hands = makeHands(this.camera, this.lit)
     this.plane = new T.PlaneGeometry()
     this.unit = new T.BoxGeometry()
@@ -85,8 +89,11 @@ export class Platform {
     this.gates = []
     this.accent = stage.color
     this.pits = race.rows.filter((row) => row.kind === 'collapse').map((row) => new Collapse(this, row))
-    if (stage.stairs) buildStairs(this)
-    const platformStart = stage.stairs ? -stairLength - 6.4 : 8
+    this.stairStart = (stage.entrance ?? 0) * stage.speed
+    this.entrance = stage.entrance ? new Entrance(this, race, this.stairStart) : null
+    this.detour = stage.detour ? new Detour(this, race) : null
+    if (stage.stairs) buildStairs(this, this.stairStart)
+    const platformStart = stage.stairs ? -this.stairStart - stairLength - 6.4 : 8
     for (let z = platformStart, i = 0; z > this.goal - 65; z -= 12.8, i++) {
       this.station(z, i)
     }
@@ -129,13 +136,26 @@ export class Platform {
     for (let q of [-3.2, 3.2]) {
       floorPanel(this, group, z + q)
       // Tiled underground passage with illuminated ceiling strips.
-      this.panel(group, 'wall', -4.5, 1.86, z + q, 6.4, 3.72, 0, PI / 2)
-      box(-4.46, 0.11, q, 0.12, 0.22, 6.4, steel)
-      box(-3.36, 1.83, q, 0.54, 3.66, 0.57, 0xc8d4df)
-      box(-3.36, 0.16, q, 0.595, 0.32, 0.61, dark)
-      box(-3.36, 2.46, q, 0.55, 0.33, 0.59, this.accent)
-      box(-3.36, 2.2, q, 0.55, 0.07, 0.59, steel)
-      box(-3.36, 3.5, q, 0.74, 0.34, 0.8, steel)
+      const opening = this.detour?.opening(z + q, 3.2)
+      if (opening) opening.sections.push(z + q)
+      else {
+        if (this.detour) {
+          box(-4.61, 1.86, q, 0.18, 3.73, 6.4, 0x9db9c8)
+          box(-4.72, 2.73, q, 0.06, 0.31, 6.4, this.accent)
+          for (const dx of [-1.5, 1.5]) {
+            box(-4.72, 1.55, q + dx, 0.05, 1.62, 2.62, steel)
+            box(-4.75, 1.55, q + dx, 0.04, 1.44, 2.48, 0x3a6286)
+            box(-4.78, 1.55, q + dx, 0.04, 1.43, 0.064, light)
+          }
+        }
+        this.panel(group, 'wall', -4.5, 1.86, z + q, 6.4, 3.72, 0, PI / 2)
+        box(-4.46, 0.11, q, 0.12, 0.22, 6.4, steel)
+        box(-3.36, 1.83, q, 0.54, 3.66, 0.57, 0xc8d4df)
+        box(-3.36, 0.16, q, 0.595, 0.32, 0.61, dark)
+        box(-3.36, 2.46, q, 0.55, 0.33, 0.59, this.accent)
+        box(-3.36, 2.2, q, 0.55, 0.07, 0.59, steel)
+        box(-3.36, 3.5, q, 0.74, 0.34, 0.8, steel)
+      }
       box(-0.22, 3.66, q, 8.63, 0.18, 0.24, 0x44546c)
       for (const x of [-2.68, -1.04, 1.04, 2.68]) {
         box(x, 3.54, q, 0.32, 0.11, 5.9, dark)
@@ -152,8 +172,11 @@ export class Platform {
     box(3.47, 3.34, 0, 0.23, 0.72, 12.8, 0x253850)
     box(3.34, 3.15, 0, 0.04, 0.082, 12.8, this.accent)
     box(4.1, 3.29, 0, 1.3, 0.58, 12.8, 0x121d31)
-    box(-4.31, 1.56, 0, 0.18, 1.13, 2.62, dark)
-    this.panel(group, 'sign', -4.21, 1.56, z, 2.55, 1.08, 0, PI / 2)
+    const clear = this.detour?.opening(z, 6.4)
+    if (!clear) {
+      box(-4.31, 1.56, 0, 0.18, 1.13, 2.62, dark)
+      this.panel(group, 'sign', -4.21, 1.56, z, 2.55, 1.08, 0, PI / 2)
+    }
     const isBoard = i % 2 === 0
     const x = isBoard ? -0.24 : -1.75,
       width = isBoard ? 3.82 : 2.2
@@ -161,11 +184,11 @@ export class Platform {
     box(x, 2.89, depth, width + 0.095, 0.805, 0.14, 0x0b1524)
     this.panel(group, isBoard ? 'platform' : 'departures', x, 2.89, z + depth + 0.071, width, 0.724)
     for (const side of [-1, 1]) box(x + side * width * 0.37, 3.432, depth, 0.038, 0.48, 0.041, steel)
-    if (i % 2) {
+    if (!clear && i % 2) {
       box(-3.78, 1.04, 1.72, 1.32, 2.08, 0.76, 0xe5edfe)
       this.panel(group, 'vending', -3.78, 1.04, z + 2.11, 1.32, 2.08)
       box(-3.113, 1.33, 1.72, 0.03, 0.28, 0.71, this.accent)
-    } else {
+    } else if (!clear) {
       box(-3.86, 0.54, 1.34, 0.71, 0.14, 2.38, this.accent)
       for (const k of [-1, 1]) box(-3.86, 0.24, 1.34 + k * 0.82, 0.44, 0.5, 0.12, dark)
     }
@@ -176,7 +199,7 @@ export class Platform {
     rows.forEach((row) => {
       if (row.kind !== 'jump' && row.kind !== 'crouch') return
       const group = new T.Group()
-      this.scene.add(group)
+      this.actors.add(group)
       this.gates.push({ group, row })
       const b = new Batch(group, this.unit, this.lit, 20)
       const jump = row.kind === 'jump',
@@ -230,6 +253,9 @@ export class Platform {
       d = r.distance,
       z = -d
     const wave = demo ? null : visibleWave(r)
+    this.entrance?.update(r)
+    const route = this.detour?.update(this, r)
+    this.actors.position.x = wave?.outside ? streetX : 0
     let edge = 0,
       stumble = 0
     for (const pit of this.pits) {
@@ -248,8 +274,8 @@ export class Platform {
     const step = sin(d * 1.54 + board * 9) * (1 - enter) * (1 - 0.65 * crouch)
     const shake = r.stun * sin(60 * r.elapsed) * 0.18
     camera.position.set(
-      r.x * (1 - enter) + 4.56 * enter + 0.041 * step,
-      (r.stage.stairs ? stairEye(d) : 0) +
+      (route?.x ?? 0) + r.x * (1 - enter) + 4.56 * enter + 0.041 * step,
+      (r.stage.stairs ? stairEye(d - this.stairStart) : 0) +
         1.54 -
         0.54 * stumble +
         0.035 * step * step +
@@ -260,14 +286,14 @@ export class Platform {
     )
     const lean = Math.max(-laneWidth, Math.min(laneWidth, r.x - r.lane * laneWidth))
     camera.rotation.set(
-      -(r.stage.stairs ? stairPitch(d) : 0) -
+      -(r.stage.stairs ? stairPitch(d - this.stairStart) : 0) -
         0.014 -
         0.145 * edge -
         0.083 * stumble -
         0.042 * jump +
         0.006 * step +
         shake,
-      (-turn * PI) / 2,
+      (route?.yaw ?? 0) - (turn * PI) / 2,
       -lean * 0.072 - 0.013 * step + shake,
     )
 

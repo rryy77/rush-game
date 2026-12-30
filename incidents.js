@@ -42,7 +42,7 @@ function shell(parent, profiles, color) {
 }
 
 function coupe(world) {
-  const car = group(world.scene)
+  const car = group(world.actors)
   const body = new Batch(car, world.unit, world.lit, 64)
   const lamps = new Batch(car, world.unit, world.led, 10)
   shell(
@@ -122,7 +122,7 @@ export class Incidents {
     this.crowd = world.crowd
     if (events.includes('car')) Object.assign(this, coupe(world))
     if (events.includes('drone')) this.drone = new Drone(world)
-    const sign = (this.sign = group(world.scene))
+    const sign = (this.sign = group(world.actors))
     const border = new Batch(sign, world.unit, world.lit, 28)
     border.add(0, 0, 0, 5.42, 1.135, 0.19, rubber)
     border.add(0, 0, 0.097, 5.31, 1.017, 0.018, trim)
@@ -134,7 +134,7 @@ export class Incidents {
     }
     border.add(0, -0.505, 0.124, 5.32, 0.06, 0.055, 0xff4631)
     border.update()
-    this.glints = new Batch(world.scene, world.unit, world.led, 64)
+    this.glints = new Batch(world.actors, world.unit, world.led, 64)
   }
   update(row, race) {
     if (this.car) this.car.visible = row?.kind === 'car'

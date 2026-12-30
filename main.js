@@ -1,6 +1,6 @@
 import './style.css'
 import { bindSwipes } from './swipe.js'
-import { lanes, stages, newRace, act, tick, isIncident, visibleWave, hitLimit } from './race.js'
+import { lanes, stages, newRace, act, tick, isIncident, isTurn, visibleWave, hitLimit } from './race.js'
 import { sound, unlock, toggle, enabled } from './fx.js'
 
 const el = (id) => document.getElementById(id)
@@ -111,6 +111,7 @@ async function start(index) {
     step = 0
     el('home').hidden = true
     el('hud').hidden = el('pauseBtn').hidden = false
+    el('hud').classList.toggle('entry', Boolean(race.stage.entrance))
     el('stage').textContent = 'STAGE ' + stageNumber()
     el('intro').textContent =
       'STAGE ' + stageNumber() + '　' + race.stage.name + '　' + race.stage.limit + '秒'
@@ -183,7 +184,33 @@ function result(won) {
     buttons,
   )
 }
+function eventNotice() {
+  if (!race.stage.entrance || mode === 'board' || mode === 'result') return ''
+  const next = race.rows[race.next]
+  const previous = race.rows[race.next - 1]
+  switch (next?.kind) {
+    case 'icoca':
+      return 'ICOCA を拾え！'
+    case 'gate':
+      return race.hasCard ? 'ICOCA 取得！　光る改札をジャンプ' : 'ICOCA を取り逃した！'
+    case 'escape':
+      return '怪物接近！　左端から脱出'
+    case 'return':
+      return '通行止め！　右端から駅へ'
+  }
+  if (previous && race.distance - previous.at < 10) {
+    if (previous.kind === 'gate') return previous.hit ? '改札エラー' : '改札通過！'
+    if (previous.kind === 'escape') return '駅前通り'
+    if (previous.kind === 'return') return '深川駅　中央線ホーム'
+  }
+  return ''
+}
 function updateHud() {
+  const notice = eventNotice()
+  const event = el('eventNotice')
+  event.hidden = !notice
+  if (event.textContent !== notice) event.textContent = notice
+  event.classList.toggle('alert', isTurn(race.rows[race.next]?.kind))
   el('lanes').hidden = mode === 'board' || mode === 'result'
   for (const [i, cell] of laneIndicators.entries()) {
     const lane = lanes[i]
@@ -226,9 +253,16 @@ function frame(now) {
   }
   if (mode === 'run') {
     const before = race.faults
+    const previous = race.rows[race.next]
     tick(race, dt)
     const row = visibleWave(race)
-    if (row && isIncident(row.kind) && !row.heard) {
+    if (
+      previous?.passed &&
+      !previous.hit &&
+      (previous.kind === 'gate' || (previous.kind === 'icoca' && race.hasCard))
+    )
+      sound(previous.kind)
+    if (row && (isIncident(row.kind) || isTurn(row.kind)) && !row.heard) {
       sound(row.kind)
       row.heard = true
     }
@@ -272,7 +306,14 @@ el('selectStage').onclick = () => {
   unlock()
   sound('button')
   mode = 'select'
-  const themes = ['朝のホーム', '落下する案内板', '車の突入', '階段ダッシュ', 'ドローン襲来', '崩れるホーム']
+  const themes = [
+    '朝のホーム',
+    '落下する案内板',
+    '車の突入',
+    '階段ダッシュ',
+    '爆風とドローン',
+    '改札と怪物の襲撃',
+  ]
   modal('STAGE SELECT', 'ステージ選択', '', [
     ...stages.map((stage, i) => [
       '<b style="color:#' +
